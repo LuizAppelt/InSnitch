@@ -115,6 +115,38 @@
         </div>
       </section>
 
+      <!-- TEMPORAL COMPARE BAR (SELECT SNAPSHOTS TO COMPARE) -->
+      <section class="compare-bar" id="compare-bar">
+        <div class="compare-bar-left">
+          <div class="compare-badge">
+            <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+            <span>Comparar Análises:</span>
+          </div>
+
+          <div class="compare-selectors">
+            <div class="compare-select-wrapper">
+              <span class="compare-label">Análise Atual (A):</span>
+              <select id="select-compare-current" class="compare-select">
+                <!-- Dynamically populated -->
+              </select>
+            </div>
+
+            <span class="compare-separator">⟷</span>
+
+            <div class="compare-select-wrapper">
+              <span class="compare-label">Comparar Com (B):</span>
+              <select id="select-compare-previous" class="compare-select">
+                <!-- Dynamically populated -->
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="compare-bar-right">
+          <span id="compare-status-text" class="compare-status-text">Comparando as duas análises mais recentes</span>
+        </div>
+      </section>
+
       <!-- METRIC CARDS (7 TILES) -->
       <section class="metrics-grid">
         

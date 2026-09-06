@@ -41,3 +41,6 @@ data/*.sqlite3
 # OS files
 .DS_Store
 Thumbs.db
+
+# Chrome Extension temporary files
+extension/_metadata/

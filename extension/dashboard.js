@@ -98,19 +98,42 @@ function setupEventListeners() {
     }
   });
 
-  // Snapshot Delete Handler (via Event Delegation, avoiding CSP inline onclick block)
+  // Compare Selectors Change Listeners
+  const selectCurrent = document.getElementById("select-compare-current");
+  const selectPrevious = document.getElementById("select-compare-previous");
+  if (selectCurrent) {
+    selectCurrent.addEventListener("change", () => recalculateFromSelectedSnapshots());
+  }
+  if (selectPrevious) {
+    selectPrevious.addEventListener("change", () => recalculateFromSelectedSnapshots());
+  }
+
+  // Snapshot Actions Handler (via Event Delegation: Excluir e Comparar com Esta)
   const snapshotsList = document.getElementById("snapshots-list");
   if (snapshotsList) {
     snapshotsList.addEventListener("click", async (e) => {
-      const btn = e.target.closest(".btn-delete-snapshot");
-      if (!btn) return;
-      const snapshotId = btn.dataset.id;
-      if (!snapshotId) return;
+      const deleteBtn = e.target.closest(".btn-delete-snapshot");
+      if (deleteBtn) {
+        const snapshotId = deleteBtn.dataset.id;
+        if (!snapshotId) return;
 
-      const confirmDelete = confirm("Deseja realmente excluir esta análise do histórico?");
-      if (confirmDelete && activeProfile) {
-        await InSnitchDB.deleteSnapshot(Number(snapshotId));
-        await switchProfile(activeProfile.username);
+        const confirmDelete = confirm("Deseja realmente excluir esta análise do histórico?");
+        if (confirmDelete && activeProfile) {
+          await InSnitchDB.deleteSnapshot(Number(snapshotId));
+          await switchProfile(activeProfile.username);
+        }
+        return;
+      }
+
+      const compareBtn = e.target.closest(".btn-compare-with");
+      if (compareBtn) {
+        const snapshotId = compareBtn.dataset.id;
+        const selectPrev = document.getElementById("select-compare-previous");
+        if (selectPrev) {
+          selectPrev.value = snapshotId;
+          recalculateFromSelectedSnapshots();
+          switchTab("not_following_back");
+        }
       }
     });
   }
@@ -230,16 +253,82 @@ async function switchProfile(username) {
     document.getElementById("profile-last-sync").innerText = `Última sinc: ${d.toLocaleDateString()} às ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   }
 
-  // Calculate Diff with Snapshots
-  const { latest, previous } = await InSnitchDB.getLatestTwoSnapshots(username);
+  // Load all snapshots and populate temporal compare selectors
   currentSnapshots = await InSnitchDB.getSnapshotsForProfile(username);
+  populateCompareSelectors();
+}
 
-  if (latest) {
-    currentDiff = InSnitchDiff.calculateDiff(latest, previous);
-  } else {
+// 3.1 POPULATE TEMPORAL COMPARE SELECTORS
+function populateCompareSelectors() {
+  const selectCurrent = document.getElementById("select-compare-current");
+  const selectPrevious = document.getElementById("select-compare-previous");
+  const compareBar = document.getElementById("compare-bar");
+
+  if (!currentSnapshots || currentSnapshots.length === 0) {
+    if (compareBar) compareBar.classList.add("hidden");
     currentDiff = InSnitchDiff.calculateDiff({ id: 0, followers: [], following: [] });
+    updateMetricsDisplay();
+    switchTab(activeTab);
+    return;
   }
 
+  if (compareBar) compareBar.classList.remove("hidden");
+
+  const formatOpt = (s) => {
+    const d = new Date(s.timestamp);
+    const dateStr = d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const count = (s.followers_count || (s.followers ? s.followers.length : 0)).toLocaleString();
+    return `${dateStr} (${count} seg.)`;
+  };
+
+  // Populate Analysis A (Current)
+  selectCurrent.innerHTML = currentSnapshots.map((s, idx) => 
+    `<option value="${s.id}" ${idx === 0 ? 'selected' : ''}>${formatOpt(s)}</option>`
+  ).join("");
+
+  // Populate Analysis B (Previous comparison target)
+  let prevOptions = `<option value="none">Baseline (Sem comparação temporal)</option>`;
+  prevOptions += currentSnapshots.map((s, idx) => 
+    `<option value="${s.id}" ${idx === 1 ? 'selected' : ''}>${formatOpt(s)}</option>`
+  ).join("");
+  selectPrevious.innerHTML = prevOptions;
+
+  recalculateFromSelectedSnapshots();
+}
+
+// 3.2 RECALCULATE METRICS ACCORDING TO SELECTED SNAPSHOT PAIR
+function recalculateFromSelectedSnapshots() {
+  const selectCurrent = document.getElementById("select-compare-current");
+  const selectPrevious = document.getElementById("select-compare-previous");
+  const statusText = document.getElementById("compare-status-text");
+
+  if (!currentSnapshots || currentSnapshots.length === 0) return;
+
+  const currentId = Number(selectCurrent.value);
+  const prevVal = selectPrevious.value;
+
+  const currSnap = currentSnapshots.find(s => s.id === currentId) || currentSnapshots[0];
+  let prevSnap = null;
+
+  if (prevVal !== "none") {
+    prevSnap = currentSnapshots.find(s => s.id === Number(prevVal)) || null;
+  }
+
+  if (currSnap && prevSnap && currSnap.id === prevSnap.id) {
+    statusText.innerText = "⚠️ Comparando a mesma análise (diferenças temporais zeradas).";
+  } else if (currSnap && prevSnap) {
+    const d1 = new Date(currSnap.timestamp);
+    const d2 = new Date(prevSnap.timestamp);
+    const diffTime = Math.abs(d1 - d2);
+    const diffHours = Math.round(diffTime / (1000 * 60 * 60));
+    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+    const timeLabel = diffDays >= 1 ? `~${diffDays} dia(s)` : `~${diffHours} hora(s)`;
+    statusText.innerText = `Comparando ${d1.toLocaleDateString()} com ${d2.toLocaleDateString()} (intervalo de ${timeLabel})`;
+  } else {
+    statusText.innerText = "Modo estático: Exibindo reciprocidade da análise selecionada.";
+  }
+
+  currentDiff = InSnitchDiff.calculateDiff(currSnap, prevSnap);
   updateMetricsDisplay();
   switchTab(activeTab);
 }
@@ -392,6 +481,9 @@ function renderSnapshotsHistory() {
             <span><strong>${(s.followers_count || (s.followers ? s.followers.length : 0)).toLocaleString()}</strong> seguidores</span>
             <span><strong>${(s.following_count || (s.following ? s.following.length : 0)).toLocaleString()}</strong> seguindo</span>
           </div>
+          <button type="button" class="btn-compare-with" data-id="${s.id}" title="Definir esta análise como base de comparação">
+            Comparar com Esta
+          </button>
           <button type="button" class="btn-delete-snapshot" data-id="${s.id}">
             Excluir Análise
           </button>
