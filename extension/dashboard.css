@@ -1,4 +1,4 @@
-﻿/* InSnitch Standalone Dashboard - Minimalist Dark Aesthetic */
+/* InSnitch Standalone Dashboard - Minimalist Dark Aesthetic */
 
 * {
   margin: 0;
@@ -281,11 +281,34 @@ body {
   color: #ed4956;
 }
 
-/* METRICS GRID (6 TILES) */
+.profile-context-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.profile-context-badge.own {
+  background: rgba(32, 201, 151, 0.15);
+  color: #20c997;
+  border: 1px solid rgba(32, 201, 151, 0.3);
+}
+
+.profile-context-badge.tracked {
+  background: rgba(0, 149, 246, 0.15);
+  color: #0095f6;
+  border: 1px solid rgba(0, 149, 246, 0.3);
+}
+
+/* METRICS GRID (7 TILES) */
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 10px;
   margin-bottom: 24px;
 }
 
@@ -293,7 +316,7 @@ body {
   background-color: #121212;
   border: 1px solid #1f1f1f;
   border-radius: 14px;
-  padding: 14px;
+  padding: 12px;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex;
@@ -317,24 +340,26 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .metric-card-title {
   font-size: 11px;
   font-weight: 600;
   color: #8e8e8e;
+  line-height: 1.2;
 }
 
 .metric-card-pill {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border-radius: 6px;
   text-transform: uppercase;
 }
 
 .pill-red { background: rgba(237, 73, 86, 0.15); color: #ed4956; }
+.pill-orange { background: rgba(255, 146, 43, 0.15); color: #ff922b; }
 .pill-green { background: rgba(32, 201, 151, 0.15); color: #20c997; }
 .pill-blue { background: rgba(0, 149, 246, 0.15); color: #0095f6; }
 .pill-indigo { background: rgba(88, 86, 214, 0.15); color: #7d7bff; }
@@ -347,21 +372,23 @@ body {
 }
 
 .metric-number {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: -0.5px;
 }
 
 .card-not-following .metric-number { color: #ed4956; }
-.card-fans .metric-number { color: #20c997; }
-.card-new .metric-number { color: #0095f6; }
 .card-lost .metric-number { color: #ff3b30; }
+.card-lost-following .metric-number { color: #ff922b; }
+.card-new .metric-number { color: #0095f6; }
 .card-following-diff .metric-number { color: #7d7bff; }
+.card-fans .metric-number { color: #20c997; }
 .card-mutual .metric-number { color: #f59f00; }
 
 .metric-subtitle {
-  font-size: 9.5px;
+  font-size: 9px;
   color: #666;
+  line-height: 1.2;
 }
 
 /* NAVIGATION TABS */
@@ -408,6 +435,7 @@ body {
 }
 
 .badge-red { background-color: rgba(237, 73, 86, 0.2); color: #ed4956; }
+.badge-orange { background-color: rgba(255, 146, 43, 0.2); color: #ff922b; }
 .badge-green { background-color: rgba(32, 201, 151, 0.2); color: #20c997; }
 .badge-blue { background-color: rgba(0, 149, 246, 0.2); color: #0095f6; }
 .badge-indigo { background-color: rgba(88, 86, 214, 0.2); color: #7d7bff; }
@@ -728,7 +756,13 @@ body {
 }
 
 /* RESPONSIVE */
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
+  .metrics-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 850px) {
   .metrics-grid {
     grid-template-columns: repeat(3, 1fr);
   }

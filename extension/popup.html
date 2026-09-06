@@ -1,8 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
   <title>InSnitch</title>
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -37,19 +38,22 @@
         <div id="tab-hint" class="hint">Abra um perfil no Instagram para sincronizar.</div>
       </div>
 
-      <!-- TARGET SELECTOR (COMPLETO, QUEM SEGUE, SEGUIDORES) -->
+      <!-- TARGET SELECTOR (COMPLETO, SEGUINDO, SEGUIDORES) -->
       <div class="target-selector-container">
         <label class="target-selector-label">O que sincronizar:</label>
         <div class="target-selector-group" id="target-selector-group">
-          <button type="button" class="target-btn active" data-mode="both" title="Sincroniza seguidores e quem segue (completo)">
+          <button type="button" class="target-btn active" data-mode="both" id="btn-mode-both" title="Sincroniza seguidores e quem o perfil segue (completo)">
             <span>🔄 Completo</span>
           </button>
-          <button type="button" class="target-btn" data-mode="following" title="Ideal para contas grandes: ultrarrápido (vê quem o perfil começou ou deixou de seguir)">
-            <span>➡️ Quem Segue</span>
+          <button type="button" class="target-btn" data-mode="following" id="btn-mode-following" title="Quem o perfil segue: ultrarrápido e 100% preciso em qualquer conta">
+            <span>➡️ Seguindo</span>
           </button>
-          <button type="button" class="target-btn" data-mode="followers" title="Sincroniza apenas quem segue o perfil">
+          <button type="button" class="target-btn" data-mode="followers" id="btn-mode-followers" title="Quem segue o perfil">
             <span>👥 Seguidores</span>
           </button>
+        </div>
+        <div id="large-account-notice" class="large-account-notice hidden">
+          ⚡ <strong>Perfil grande (&gt; 1.500 seg.):</strong> Selecionado <strong>Seguindo</strong> para análise 100% exata de quem a conta começou ou deixou de seguir.
         </div>
       </div>
 

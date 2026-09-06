@@ -11,7 +11,9 @@
   ],
   "host_permissions": [
     "https://www.instagram.com/*",
-    "https://i.instagram.com/*"
+    "https://i.instagram.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*"
   ],
   "action": {
     "default_popup": "popup.html",

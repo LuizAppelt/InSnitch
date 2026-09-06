@@ -1,4 +1,4 @@
-﻿// InSnitch Content Script - Smart Multi-Route Cascade Collector
+// InSnitch Content Script - Smart Multi-Route Cascade Collector
 console.log("[InSnitch] Content script ativo na aba do Instagram.");
 
 // Helper to get cookie by name in browser context
@@ -265,7 +265,27 @@ async function fetchUserList(userId, type = "followers", onProgress) {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "GET_CURRENT_PROFILE") {
     const username = getCurrentPageUsername();
-    sendResponse({ username });
+    let isOwnProfile = !!document.querySelector('a[href*="/accounts/edit/"]');
+    if (!isOwnProfile && getCookie('ds_user_id')) {
+      // Check if logged in username matches page username
+      const profileLink = document.querySelector(`a[href="/${username}/"]`);
+      if (profileLink && document.querySelector('a[href*="/accounts/edit/"]')) isOwnProfile = true;
+    }
+
+    let followersCount = 0;
+    try {
+      const followersLink = document.querySelector('a[href$="/followers/"] span, a[href$="/followers/"] [title]');
+      if (followersLink) {
+        const title = followersLink.getAttribute("title") || followersLink.innerText;
+        followersCount = parseInt(title.replace(/\D/g, ""), 10) || 0;
+      }
+    } catch (e) {}
+
+    sendResponse({ 
+      username,
+      isOwnProfile,
+      followersCount
+    });
     return true;
   }
 

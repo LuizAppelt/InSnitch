@@ -1,8 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
   <title>InSnitch • Painel de Seguidores & Unfollows</title>
   <link rel="stylesheet" href="dashboard.css">
 </head>
@@ -83,6 +84,7 @@
             <div class="profile-title-row">
               <h1 id="profile-name">Carregando...</h1>
               <span id="profile-verified-badge" class="verified-badge hidden" title="Conta Verificada">✓</span>
+              <span id="profile-context-badge" class="profile-context-badge">Sua Conta</span>
             </div>
             <div class="profile-handle-row">
               <a id="profile-link" href="#" target="_blank" class="profile-handle">@username ↗</a>
@@ -113,78 +115,90 @@
         </div>
       </section>
 
-      <!-- METRIC CARDS (6 ESSENTIAL TILES) -->
+      <!-- METRIC CARDS (7 TILES) -->
       <section class="metrics-grid">
         
-        <!-- NÃO TE SEGUEM -->
+        <!-- 1. NÃO TE SEGUEM DE VOLTA -->
         <div class="metric-card card-not-following active" data-tab="not_following_back">
           <div class="metric-card-header">
-            <span class="metric-card-title">Não Te Seguem</span>
+            <span class="metric-card-title" id="title-not-following">Não te seguem de volta</span>
             <span class="metric-card-pill pill-red">Crucial</span>
           </div>
           <div class="metric-card-body">
             <span id="count-not-following" class="metric-number">0</span>
-            <span class="metric-subtitle">Você segue, mas não te seguem</span>
+            <span class="metric-subtitle" id="sub-not-following">Você segue, mas não te seguem</span>
           </div>
         </div>
 
-        <!-- FÃS (VOCÊ NÃO SEGUE) -->
-        <div class="metric-card card-fans" data-tab="fans">
-          <div class="metric-card-header">
-            <span class="metric-card-title">Fãs</span>
-            <span class="metric-card-pill pill-green">Seguidores</span>
-          </div>
-          <div class="metric-card-body">
-            <span id="count-fans" class="metric-number">0</span>
-            <span class="metric-subtitle">Te seguem, mas você não segue</span>
-          </div>
-        </div>
-
-        <!-- NOVOS SEGUIDORES -->
-        <div class="metric-card card-new" data-tab="new_followers">
-          <div class="metric-card-header">
-            <span class="metric-card-title">Novos Seguidores</span>
-            <span class="metric-card-pill pill-blue">+ Recentes</span>
-          </div>
-          <div class="metric-card-body">
-            <span id="count-new-followers" class="metric-number">+0</span>
-            <span class="metric-subtitle">Entraram desde o último scan</span>
-          </div>
-        </div>
-
-        <!-- UNFOLLOWS / DEIXARAM DE SEGUIR -->
+        <!-- 2. DEIXARAM DE TE SEGUIR (UNFOLLOWS) -->
         <div class="metric-card card-lost" data-tab="lost_followers">
           <div class="metric-card-header">
-            <span class="metric-card-title">Deixaram de Seguir</span>
+            <span class="metric-card-title" id="title-lost-followers">Deixaram de te seguir</span>
             <span class="metric-card-pill pill-red">Unfollows</span>
           </div>
           <div class="metric-card-body">
             <span id="count-lost-followers" class="metric-number">-0</span>
-            <span class="metric-subtitle">Saíram da lista de seguidores</span>
+            <span class="metric-subtitle" id="sub-lost-followers">Saíram da lista de seguidores</span>
           </div>
         </div>
 
-        <!-- NOVOS SEGUIDOS -->
+        <!-- 3. VOCÊ DEIXOU DE SEGUIR -->
+        <div class="metric-card card-lost-following" data-tab="lost_following">
+          <div class="metric-card-header">
+            <span class="metric-card-title" id="title-lost-following">Você deixou de seguir</span>
+            <span class="metric-card-pill pill-orange">Unfollow dado</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-lost-following" class="metric-number">-0</span>
+            <span class="metric-subtitle" id="sub-lost-following">Contas que você deu unfollow</span>
+          </div>
+        </div>
+
+        <!-- 4. NOVOS SEGUIDORES -->
+        <div class="metric-card card-new" data-tab="new_followers">
+          <div class="metric-card-header">
+            <span class="metric-card-title" id="title-new-followers">Novos seguidores</span>
+            <span class="metric-card-pill pill-blue">+ Recentes</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-new-followers" class="metric-number">+0</span>
+            <span class="metric-subtitle" id="sub-new-followers">Entraram desde o último scan</span>
+          </div>
+        </div>
+
+        <!-- 5. VOCÊ COMEÇOU A SEGUIR -->
         <div class="metric-card card-following-diff" data-tab="new_following">
           <div class="metric-card-header">
-            <span class="metric-card-title">Novos Seguidos</span>
+            <span class="metric-card-title" id="title-new-following">Você começou a seguir</span>
             <span class="metric-card-pill pill-indigo">Seguindo</span>
           </div>
           <div class="metric-card-body">
             <span id="count-new-following" class="metric-number">+0</span>
-            <span class="metric-subtitle">Contas que você começou a seguir</span>
+            <span class="metric-subtitle" id="sub-new-following">Contas que você começou a seguir</span>
           </div>
         </div>
 
-        <!-- MÚTUOS -->
+        <!-- 6. FÃS -->
+        <div class="metric-card card-fans" data-tab="fans">
+          <div class="metric-card-header">
+            <span class="metric-card-title" id="title-fans">Fãs</span>
+            <span class="metric-card-pill pill-green">Seguidores</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-fans" class="metric-number">0</span>
+            <span class="metric-subtitle" id="sub-fans">Te seguem, mas você não segue</span>
+          </div>
+        </div>
+
+        <!-- 7. AMIGOS MÚTUOS -->
         <div class="metric-card card-mutual" data-tab="mutual">
           <div class="metric-card-header">
-            <span class="metric-card-title">Mútuos</span>
+            <span class="metric-card-title" id="title-mutual">Amigos mútuos</span>
             <span class="metric-card-pill pill-amber">Amigos</span>
           </div>
           <div class="metric-card-body">
             <span id="count-mutual" class="metric-number">0</span>
-            <span class="metric-subtitle">Seguem um ao outro</span>
+            <span class="metric-subtitle" id="sub-mutual">Seguem um ao outro</span>
           </div>
         </div>
 
@@ -193,33 +207,36 @@
       <!-- NAVIGATION TABS -->
       <nav class="tabs-nav">
         <button class="tab-btn active" data-tab="not_following_back">
-          <span>Não Te Seguem</span>
+          <span id="tab-label-not-following">Não te seguem de volta</span>
           <span class="tab-badge badge-red" id="tab-badge-not-following">0</span>
         </button>
-        <button class="tab-btn" data-tab="fans">
-          <span>Fãs</span>
-          <span class="tab-badge badge-green" id="tab-badge-fans">0</span>
-        </button>
-        <button class="tab-btn" data-tab="new_followers">
-          <span>Novos</span>
-          <span class="tab-badge badge-blue" id="tab-badge-new">0</span>
-        </button>
         <button class="tab-btn" data-tab="lost_followers">
-          <span>Unfollows</span>
+          <span id="tab-label-lost-followers">Deixaram de te seguir</span>
           <span class="tab-badge badge-red" id="tab-badge-lost">0</span>
         </button>
+        <button class="tab-btn" data-tab="lost_following">
+          <span id="tab-label-lost-following">Você deixou de seguir</span>
+          <span class="tab-badge badge-orange" id="tab-badge-lost-following">0</span>
+        </button>
+        <button class="tab-btn" data-tab="new_followers">
+          <span id="tab-label-new-followers">Novos seguidores</span>
+          <span class="tab-badge badge-blue" id="tab-badge-new">0</span>
+        </button>
         <button class="tab-btn" data-tab="new_following">
-          <span>Novos Seguidos</span>
+          <span id="tab-label-new-following">Você começou a seguir</span>
           <span class="tab-badge badge-indigo" id="tab-badge-following">0</span>
         </button>
+        <button class="tab-btn" data-tab="fans">
+          <span id="tab-label-fans">Fãs</span>
+          <span class="tab-badge badge-green" id="tab-badge-fans">0</span>
+        </button>
         <button class="tab-btn" data-tab="mutual">
-          <span>Mútuos</span>
+          <span id="tab-label-mutual">Amigos mútuos</span>
           <span class="tab-badge badge-amber" id="tab-badge-mutual">0</span>
         </button>
         <button class="tab-btn" data-tab="snapshots_history">
           <span>Histórico de Scans</span>
           <span class="tab-badge badge-gray" id="tab-badge-snapshots">0</span>
-        </button>
       </nav>
 
       <!-- USER LIST VIEW CONTAINER -->

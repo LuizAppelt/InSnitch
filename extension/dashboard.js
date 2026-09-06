@@ -135,6 +135,58 @@ async function switchProfile(username) {
   activeProfile = await InSnitchDB.getProfile(username);
   if (!activeProfile) return;
 
+  // Reset search and filters to prevent cross-account filter conflicts
+  document.getElementById("search-input").value = "";
+  document.getElementById("filter-verified").value = "all";
+
+  // Context Badge & Perspective Labels
+  const isOwn = !!activeProfile.is_own_account;
+  const contextBadge = document.getElementById("profile-context-badge");
+  if (isOwn) {
+    contextBadge.innerText = "Sua Conta";
+    contextBadge.className = "profile-context-badge own";
+  } else {
+    contextBadge.innerText = "Perfil Monitorado";
+    contextBadge.className = "profile-context-badge tracked";
+  }
+
+  const uName = `@${activeProfile.username}`;
+  if (isOwn) {
+    document.getElementById("title-not-following").innerText = "Não te seguem de volta";
+    document.getElementById("sub-not-following").innerText = "Você segue, mas não te seguem";
+    document.getElementById("title-lost-followers").innerText = "Deixaram de te seguir";
+    document.getElementById("sub-lost-followers").innerText = "Saíram da sua lista de seguidores";
+    document.getElementById("title-lost-following").innerText = "Você deixou de seguir";
+    document.getElementById("sub-lost-following").innerText = "Contas que você deu unfollow";
+    document.getElementById("title-new-followers").innerText = "Novos seguidores";
+    document.getElementById("sub-new-followers").innerText = "Entraram desde o último scan";
+    document.getElementById("title-new-following").innerText = "Você começou a seguir";
+    document.getElementById("sub-new-following").innerText = "Contas que você começou a seguir";
+
+    document.getElementById("tab-label-not-following").innerText = "Não te seguem de volta";
+    document.getElementById("tab-label-lost-followers").innerText = "Deixaram de te seguir";
+    document.getElementById("tab-label-lost-following").innerText = "Você deixou de seguir";
+    document.getElementById("tab-label-new-followers").innerText = "Novos seguidores";
+    document.getElementById("tab-label-new-following").innerText = "Você começou a seguir";
+  } else {
+    document.getElementById("title-not-following").innerText = `Não seguem ${uName}`;
+    document.getElementById("sub-not-following").innerText = `Seguidos que não seguem ${uName} de volta`;
+    document.getElementById("title-lost-followers").innerText = `Deixaram de seguir ${uName}`;
+    document.getElementById("sub-lost-followers").innerText = `Saíram dos seguidores de ${uName}`;
+    document.getElementById("title-lost-following").innerText = `${uName} deixou de seguir`;
+    document.getElementById("sub-lost-following").innerText = `Contas que ${uName} deu unfollow`;
+    document.getElementById("title-new-followers").innerText = "Novos seguidores";
+    document.getElementById("sub-new-followers").innerText = `Começaram a seguir ${uName}`;
+    document.getElementById("title-new-following").innerText = `${uName} começou a seguir`;
+    document.getElementById("sub-new-following").innerText = `Contas que ${uName} começou a seguir`;
+
+    document.getElementById("tab-label-not-following").innerText = "Não seguem de volta";
+    document.getElementById("tab-label-lost-followers").innerText = "Deixaram de seguir";
+    document.getElementById("tab-label-lost-following").innerText = "Deixou de seguir";
+    document.getElementById("tab-label-new-followers").innerText = "Novos seguidores";
+    document.getElementById("tab-label-new-following").innerText = "Começou a seguir";
+  }
+
   // Render Hero
   document.getElementById("profile-avatar").src = activeProfile.profile_pic_url || "icons/icon128.png";
   document.getElementById("profile-name").innerText = activeProfile.full_name || activeProfile.username;
@@ -168,7 +220,6 @@ async function switchProfile(username) {
   if (latest) {
     currentDiff = InSnitchDiff.calculateDiff(latest, previous);
   } else {
-    // Empty diff fallback
     currentDiff = InSnitchDiff.calculateDiff({ id: 0, followers: [], following: [] });
   }
 
@@ -186,6 +237,7 @@ function updateMetricsDisplay() {
   document.getElementById("count-fans").innerText = counts.fans_count.toLocaleString();
   document.getElementById("count-new-followers").innerText = `+${counts.new_followers_count}`;
   document.getElementById("count-lost-followers").innerText = `-${counts.lost_followers_count}`;
+  document.getElementById("count-lost-following").innerText = `-${counts.lost_following_count}`;
   document.getElementById("count-new-following").innerText = `+${counts.new_following_count}`;
   document.getElementById("count-mutual").innerText = counts.mutual_count.toLocaleString();
 
@@ -194,6 +246,7 @@ function updateMetricsDisplay() {
   document.getElementById("tab-badge-fans").innerText = counts.fans_count;
   document.getElementById("tab-badge-new").innerText = counts.new_followers_count;
   document.getElementById("tab-badge-lost").innerText = counts.lost_followers_count;
+  document.getElementById("tab-badge-lost-following").innerText = counts.lost_following_count;
   document.getElementById("tab-badge-following").innerText = counts.new_following_count;
   document.getElementById("tab-badge-mutual").innerText = counts.mutual_count;
   document.getElementById("tab-badge-snapshots").innerText = currentSnapshots.length;
@@ -268,7 +321,7 @@ function renderUserList() {
     return `
       <div class="user-card-item">
         <div class="user-card-left">
-          <img src="${u.profile_pic_url || 'icons/icon128.png'}" alt="${u.username}" class="user-card-avatar" onerror="this.src='icons/icon128.png'">
+          <img src="${u.profile_pic_url || 'icons/icon128.png'}" alt="${u.username}" class="user-card-avatar" onerror="this.onerror=null; this.src='icons/icon128.png'">
           <div class="user-card-names">
             <a href="https://www.instagram.com/${u.username}/" target="_blank" class="user-card-handle">
               <span>@${u.username}</span>

@@ -1,8 +1,8 @@
-﻿// InSnitch Native IndexedDB Engine
+// InSnitch Native IndexedDB Engine
 // High-performance client-side storage for profiles, historical snapshots, and comparisons
 
 const DB_NAME = "insnitch_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbInstance = null;
 
@@ -19,15 +19,27 @@ function openDB() {
       const db = event.target.result;
 
       // 1. Profiles Store (Key: username)
+      let profileStore;
       if (!db.objectStoreNames.contains("profiles")) {
-        const profileStore = db.createObjectStore("profiles", { keyPath: "username" });
+        profileStore = db.createObjectStore("profiles", { keyPath: "username" });
+      } else {
+        profileStore = event.target.transaction.objectStore("profiles");
+      }
+      if (!profileStore.indexNames.contains("updated_at")) {
         profileStore.createIndex("updated_at", "updated_at", { unique: false });
       }
 
       // 2. Snapshots Store (Key: id autoIncrement)
+      let snapStore;
       if (!db.objectStoreNames.contains("snapshots")) {
-        const snapStore = db.createObjectStore("snapshots", { keyPath: "id", autoIncrement: true });
+        snapStore = db.createObjectStore("snapshots", { keyPath: "id", autoIncrement: true });
+      } else {
+        snapStore = event.target.transaction.objectStore("snapshots");
+      }
+      if (!snapStore.indexNames.contains("username")) {
         snapStore.createIndex("username", "username", { unique: false });
+      }
+      if (!snapStore.indexNames.contains("timestamp")) {
         snapStore.createIndex("timestamp", "timestamp", { unique: false });
       }
 
@@ -74,6 +86,7 @@ async function saveProfile(profileData) {
     profile_pic_url: profileData.profile_pic_url || "",
     is_verified: !!profileData.is_verified,
     is_private: !!profileData.is_private,
+    is_own_account: !!profileData.is_own_account,
     posts_count: profileData.posts_count || 0,
     followers_count: profileData.followers_count || 0,
     following_count: profileData.following_count || 0,
@@ -124,19 +137,17 @@ async function deleteProfile(username) {
     profileStore.delete(cleanUsername);
 
     // Delete all snapshots belonging to this profile
-    const snapIndex = snapStore.index("username");
-    const snapReq = snapIndex.openKeyCursor(IDBKeyRange.only(cleanUsername));
-
-    snapReq.onsuccess = (e) => {
-      const cursor = e.target.result;
-      if (cursor) {
-        snapStore.delete(cursor.primaryKey);
-        cursor.continue();
+    const allReq = snapStore.getAll();
+    allReq.onsuccess = () => {
+      const allSnaps = allReq.result || [];
+      for (const s of allSnaps) {
+        if (s.username === cleanUsername) {
+          snapStore.delete(s.id);
+        }
       }
+      resolve(true);
     };
-
-    tx.oncomplete = () => resolve(true);
-    tx.onerror = (e) => reject(e.target.error);
+    allReq.onerror = (e) => reject(e.target.error);
   });
 }
 
@@ -205,16 +216,34 @@ async function saveSnapshot(data) {
 async function getSnapshotsForProfile(username) {
   const cleanUsername = (username || "").toLowerCase().replace(/[@/]/g, "").trim();
   const store = await getStore("snapshots", "readonly");
-  const index = store.index("username");
 
   return new Promise((resolve, reject) => {
-    const req = index.getAll(IDBKeyRange.only(cleanUsername));
-    req.onsuccess = () => {
-      const list = req.result || [];
-      list.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      resolve(list);
-    };
-    req.onerror = (e) => reject(e.target.error);
+    // Check if index exists, otherwise fallback to store.getAll()
+    if (store.indexNames.contains("username")) {
+      const index = store.index("username");
+      const req = index.getAll(IDBKeyRange.only(cleanUsername));
+      req.onsuccess = () => {
+        const list = req.result || [];
+        list.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        resolve(list);
+      };
+      req.onerror = () => {
+        fallbackGetAll();
+      };
+    } else {
+      fallbackGetAll();
+    }
+
+    function fallbackGetAll() {
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const all = req.result || [];
+        const filtered = all.filter(s => s.username === cleanUsername);
+        filtered.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        resolve(filtered);
+      };
+      req.onerror = (e) => reject(e.target.error);
+    }
   });
 }
 

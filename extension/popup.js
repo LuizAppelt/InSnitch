@@ -1,4 +1,4 @@
-﻿let currentDetectedUsername = null;
+let currentDetectedUsername = null;
 let currentTabId = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -43,6 +43,33 @@ async function detectActiveTabProfile() {
       usernameEl.innerText = `@${currentDetectedUsername}`;
       hintEl.innerText = "Pronto para sincronizar seguidores e quem segue.";
       btnSync.disabled = false;
+
+      // Check account size and ownership to adapt modes
+      chrome.tabs.sendMessage(currentTabId, { action: "GET_CURRENT_PROFILE" }, (info) => {
+        if (chrome.runtime.lastError || !info) return;
+
+        const isLargeThirdParty = !info.isOwnProfile && info.followersCount > 1500;
+        const btnBoth = document.getElementById("btn-mode-both");
+        const btnFollowers = document.getElementById("btn-mode-followers");
+        const btnFollowing = document.getElementById("btn-mode-following");
+        const largeNotice = document.getElementById("large-account-notice");
+
+        if (isLargeThirdParty) {
+          btnBoth.classList.add("hidden");
+          btnFollowers.classList.add("hidden");
+          largeNotice.classList.remove("hidden");
+
+          // Auto-select following
+          document.querySelectorAll(".target-btn").forEach(b => b.classList.remove("active"));
+          btnFollowing.classList.add("active");
+          currentTargetMode = "following";
+          localStorage.setItem("insnitch_target_mode", "following");
+        } else {
+          btnBoth.classList.remove("hidden");
+          btnFollowers.classList.remove("hidden");
+          largeNotice.classList.add("hidden");
+        }
+      });
     } else {
       usernameEl.innerText = "Feed / Página Inicial";
       hintEl.innerText = "Navegue até a página de um perfil para sincronizar.";
