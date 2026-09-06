@@ -1,36 +1,17 @@
-const BACKEND_URL = "http://127.0.0.1:8000";
-
-let currentDetectedUsername = null;
+﻿let currentDetectedUsername = null;
 let currentTabId = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
-  await checkBackendStatus();
+  try {
+    await InSnitchDB.openDB();
+  } catch (e) {
+    console.error("Erro ao iniciar DB local:", e);
+  }
   await detectActiveTabProfile();
   setupEventListeners();
 });
 
-// 1. Check if local FastAPI backend is running
-async function checkBackendStatus() {
-  const badge = document.getElementById("backend-status");
-  const text = document.getElementById("backend-status-text");
-
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/profiles`, { method: "GET" });
-    if (res.ok) {
-      badge.className = "status-badge online";
-      text.innerText = "Dashboard Online";
-      return true;
-    }
-  } catch (e) {
-    // Backend offline
-  }
-
-  badge.className = "status-badge offline";
-  text.innerText = "Dashboard Offline";
-  return false;
-}
-
-// 2. Detect profile in active tab
+// 1. Detect profile in active tab
 async function detectActiveTabProfile() {
   const usernameEl = document.getElementById("detected-username");
   const hintEl = document.getElementById("tab-hint");
@@ -60,7 +41,7 @@ async function detectActiveTabProfile() {
     if (pathParts.length > 0 && !reserved.includes(pathParts[0].toLowerCase())) {
       currentDetectedUsername = pathParts[0].toLowerCase();
       usernameEl.innerText = `@${currentDetectedUsername}`;
-      hintEl.innerText = "Pronto para sincronizar seguidores e seguindo.";
+      hintEl.innerText = "Pronto para sincronizar seguidores e quem segue.";
       btnSync.disabled = false;
     } else {
       usernameEl.innerText = "Feed / Página Inicial";
@@ -72,7 +53,7 @@ async function detectActiveTabProfile() {
   }
 }
 
-// 3. Listen for background status updates
+// 2. Listen for background status updates
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg.action === "UPDATE_STATUS") {
     const progressText = document.getElementById("progress-text");
@@ -80,7 +61,7 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
-// 4. Setup Buttons and Extraction
+// 3. Setup Buttons and Extraction
 function setupEventListeners() {
   const btnSync = document.getElementById("btn-sync");
   const btnOpenDashboard = document.getElementById("btn-open-dashboard");
@@ -116,6 +97,7 @@ function setupEventListeners() {
     resultCard.classList.add("hidden");
     errorBox.classList.add("hidden");
     btnSync.disabled = true;
+
     if (currentTargetMode === "following") {
       progressText.innerText = "Iniciando coleta de quem o perfil segue (Seguindo)...";
     } else if (currentTargetMode === "followers") {
@@ -149,30 +131,47 @@ function setupEventListeners() {
             return;
           }
 
-          progressText.innerText = "Gravando no InSnitch Dashboard...";
+          progressText.innerText = "Salvando no Banco Local (IndexedDB)...";
 
-          // Send extracted data to local backend
           try {
-            const payload = {
-              ...response.data,
-              target_mode: currentTargetMode
-            };
+            const payload = response.data;
+            const username = currentDetectedUsername;
 
-            const backendRes = await fetch(`${BACKEND_URL}/api/extension/import`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload)
-            });
+            // 1. Save profile
+            await InSnitchDB.saveProfile(payload.profile);
 
-            if (!backendRes.ok) {
-              const errData = await backendRes.json();
-              throw new Error(errData.detail || "Falha ao gravar no dashboard.");
+            // 2. Check previous snapshot for mode preservation
+            const { latest: prevSnapshot } = await InSnitchDB.getLatestTwoSnapshots(username);
+
+            let finalFollowers = payload.followers || [];
+            let finalFollowing = payload.following || [];
+
+            if (currentTargetMode === "following" && prevSnapshot) {
+              finalFollowers = prevSnapshot.followers || [];
+            } else if (currentTargetMode === "followers" && prevSnapshot) {
+              finalFollowing = prevSnapshot.following || [];
             }
 
-            const importResult = await backendRes.json();
-            const counts = importResult.diff?.counts || {};
+            // 3. Save snapshot
+            const noteText = currentTargetMode === "following" 
+              ? "Sincronizado apenas Seguidos" 
+              : (currentTargetMode === "followers" ? "Sincronizado apenas Seguidores" : "Sincronização Completa");
 
-            // Show Result
+            const newSnapshot = await InSnitchDB.saveSnapshot({
+              username: username,
+              followers: finalFollowers,
+              following: finalFollowing,
+              followers_count: payload.followers_count || finalFollowers.length,
+              following_count: payload.following_count || finalFollowing.length,
+              posts_count: payload.posts_count || 0,
+              note: noteText
+            });
+
+            // 4. Calculate diff locally
+            const diffResult = InSnitchDiff.calculateDiff(newSnapshot, prevSnapshot);
+            const counts = diffResult.counts || {};
+
+            // 5. Show Result Card
             progressBox.classList.add("hidden");
             resultCard.classList.remove("hidden");
 
@@ -181,10 +180,10 @@ function setupEventListeners() {
             document.getElementById("res-following").innerText = `+${counts.new_following_count || 0}`;
             document.getElementById("res-not-following").innerText = (counts.not_following_back_count || 0).toLocaleString();
 
-          } catch (backendErr) {
+          } catch (storageErr) {
             progressBox.classList.add("hidden");
             errorBox.classList.remove("hidden");
-            errorText.innerText = `Erro no Dashboard: ${backendErr.message}. Verifique se 'python run.py' está rodando.`;
+            errorText.innerText = `Erro ao gravar no banco local: ${storageErr.message}`;
             btnSync.disabled = false;
           }
         }
@@ -198,9 +197,7 @@ function setupEventListeners() {
   });
 
   btnOpenDashboard.addEventListener("click", () => {
-    const targetUrl = currentDetectedUsername 
-      ? `${BACKEND_URL}/?profile=${encodeURIComponent(currentDetectedUsername)}` 
-      : BACKEND_URL;
-    chrome.tabs.create({ url: targetUrl });
+    const dashboardUrl = chrome.runtime.getURL("dashboard.html" + (currentDetectedUsername ? `?profile=${encodeURIComponent(currentDetectedUsername)}` : ""));
+    chrome.tabs.create({ url: dashboardUrl });
   });
 }

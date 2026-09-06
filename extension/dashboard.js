@@ -1,0 +1,330 @@
+﻿// InSnitch Standalone Dashboard Controller
+
+let activeProfile = null;
+let currentDiff = null;
+let activeTab = "not_following_back";
+let currentSnapshots = [];
+
+document.addEventListener("DOMContentLoaded", async () => {
+  setupEventListeners();
+  await loadProfiles();
+});
+
+// 1. SETUP EVENT LISTENERS
+function setupEventListeners() {
+  // Profile Selector
+  const selectProfile = document.getElementById("select-profile");
+  selectProfile.addEventListener("change", async (e) => {
+    if (e.target.value) {
+      await switchProfile(e.target.value);
+    }
+  });
+
+  // Metric Cards Click -> switches active tab
+  document.querySelectorAll(".metric-card").forEach(card => {
+    card.addEventListener("click", () => {
+      const targetTab = card.dataset.tab;
+      if (targetTab) {
+        switchTab(targetTab);
+      }
+    });
+  });
+
+  // Tab Buttons Click
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const targetTab = btn.dataset.tab;
+      if (targetTab) {
+        switchTab(targetTab);
+      }
+    });
+  });
+
+  // Search & Filter
+  const searchInput = document.getElementById("search-input");
+  const filterVerified = document.getElementById("filter-verified");
+
+  searchInput.addEventListener("input", () => renderUserList());
+  filterVerified.addEventListener("change", () => renderUserList());
+
+  // Export CSV
+  document.getElementById("btn-export-csv").addEventListener("click", () => {
+    if (!currentDiff || !activeProfile) return;
+    const users = getFilteredUsers();
+    const tabName = activeTab.replace(/_/g, "-");
+    InSnitchExport.exportToCSV(users, `insnitch_${activeProfile.username}_${tabName}.csv`);
+  });
+
+  // Backup Export
+  document.getElementById("btn-export-backup").addEventListener("click", async () => {
+    try {
+      const backup = await InSnitchDB.exportDatabaseBackup();
+      const dateStr = new Date().toISOString().split("T")[0];
+      InSnitchExport.downloadJSON(backup, `insnitch_backup_${dateStr}.json`);
+    } catch (err) {
+      alert("Erro ao exportar backup: " + err.message);
+    }
+  });
+
+  // Backup Import Trigger
+  const fileInput = document.getElementById("input-backup-file");
+  document.getElementById("btn-import-backup-trigger").addEventListener("click", () => {
+    fileInput.click();
+  });
+
+  fileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const data = await InSnitchExport.readFileAsJSON(file);
+      await InSnitchDB.importDatabaseBackup(data);
+      alert("Backup restaurado com sucesso!");
+      await loadProfiles();
+    } catch (err) {
+      alert("Falha ao restaurar backup: " + err.message);
+    } finally {
+      fileInput.value = "";
+    }
+  });
+
+  // Delete Profile
+  document.getElementById("btn-delete-profile").addEventListener("click", async () => {
+    if (!activeProfile) return;
+    const confirmDelete = confirm(`Deseja realmente excluir o perfil @${activeProfile.username} e todo o seu histórico de análises?`);
+    if (confirmDelete) {
+      await InSnitchDB.deleteProfile(activeProfile.username);
+      await loadProfiles();
+    }
+  });
+}
+
+// 2. LOAD ALL PROFILES
+async function loadProfiles() {
+  const profiles = await InSnitchDB.getAllProfiles();
+  const selectProfile = document.getElementById("select-profile");
+  const emptyState = document.getElementById("empty-state");
+  const dashboardContent = document.getElementById("dashboard-content");
+
+  if (!profiles || profiles.length === 0) {
+    emptyState.classList.remove("hidden");
+    dashboardContent.classList.add("hidden");
+    selectProfile.innerHTML = '<option value="">Nenhum perfil salvo</option>';
+    return;
+  }
+
+  emptyState.classList.add("hidden");
+  dashboardContent.classList.remove("hidden");
+
+  // Populate dropdown
+  selectProfile.innerHTML = profiles.map(p => 
+    `<option value="${p.username}">@${p.username} (${p.full_name || p.username})</option>`
+  ).join("");
+
+  // Check URL param or pick first profile
+  const urlParams = new URLSearchParams(window.location.search);
+  const requestedUsername = (urlParams.get("profile") || "").toLowerCase().trim();
+
+  const initialProfile = profiles.find(p => p.username === requestedUsername) || profiles[0];
+  selectProfile.value = initialProfile.username;
+  await switchProfile(initialProfile.username);
+}
+
+// 3. SWITCH ACTIVE PROFILE
+async function switchProfile(username) {
+  activeProfile = await InSnitchDB.getProfile(username);
+  if (!activeProfile) return;
+
+  // Render Hero
+  document.getElementById("profile-avatar").src = activeProfile.profile_pic_url || "icons/icon128.png";
+  document.getElementById("profile-name").innerText = activeProfile.full_name || activeProfile.username;
+  document.getElementById("profile-link").innerText = `@${activeProfile.username} ↗`;
+  document.getElementById("profile-link").href = `https://www.instagram.com/${activeProfile.username}/`;
+
+  const verifiedBadge = document.getElementById("profile-verified-badge");
+  if (activeProfile.is_verified) {
+    verifiedBadge.classList.remove("hidden");
+  } else {
+    verifiedBadge.classList.add("hidden");
+  }
+
+  const bioEl = document.getElementById("profile-bio");
+  bioEl.innerText = activeProfile.biography || "";
+
+  document.getElementById("hero-followers-count").innerText = (activeProfile.followers_count || 0).toLocaleString();
+  document.getElementById("hero-following-count").innerText = (activeProfile.following_count || 0).toLocaleString();
+  document.getElementById("hero-posts-count").innerText = (activeProfile.posts_count || 0).toLocaleString();
+
+  // Format updated timestamp
+  if (activeProfile.updated_at) {
+    const d = new Date(activeProfile.updated_at);
+    document.getElementById("profile-last-sync").innerText = `Última sinc: ${d.toLocaleDateString()} às ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  }
+
+  // Calculate Diff with Snapshots
+  const { latest, previous } = await InSnitchDB.getLatestTwoSnapshots(username);
+  currentSnapshots = await InSnitchDB.getSnapshotsForProfile(username);
+
+  if (latest) {
+    currentDiff = InSnitchDiff.calculateDiff(latest, previous);
+  } else {
+    // Empty diff fallback
+    currentDiff = InSnitchDiff.calculateDiff({ id: 0, followers: [], following: [] });
+  }
+
+  updateMetricsDisplay();
+  switchTab(activeTab);
+}
+
+// 4. UPDATE METRIC CARDS & TAB BADGES
+function updateMetricsDisplay() {
+  if (!currentDiff) return;
+
+  const counts = currentDiff.counts;
+
+  document.getElementById("count-not-following").innerText = counts.not_following_back_count.toLocaleString();
+  document.getElementById("count-fans").innerText = counts.fans_count.toLocaleString();
+  document.getElementById("count-new-followers").innerText = `+${counts.new_followers_count}`;
+  document.getElementById("count-lost-followers").innerText = `-${counts.lost_followers_count}`;
+  document.getElementById("count-new-following").innerText = `+${counts.new_following_count}`;
+  document.getElementById("count-mutual").innerText = counts.mutual_count.toLocaleString();
+
+  // Tab badges
+  document.getElementById("tab-badge-not-following").innerText = counts.not_following_back_count;
+  document.getElementById("tab-badge-fans").innerText = counts.fans_count;
+  document.getElementById("tab-badge-new").innerText = counts.new_followers_count;
+  document.getElementById("tab-badge-lost").innerText = counts.lost_followers_count;
+  document.getElementById("tab-badge-following").innerText = counts.new_following_count;
+  document.getElementById("tab-badge-mutual").innerText = counts.mutual_count;
+  document.getElementById("tab-badge-snapshots").innerText = currentSnapshots.length;
+}
+
+// 5. SWITCH TAB
+function switchTab(tabKey) {
+  activeTab = tabKey;
+
+  // Update Tab buttons active state
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tabKey);
+  });
+
+  // Update Metric cards active state
+  document.querySelectorAll(".metric-card").forEach(card => {
+    card.classList.toggle("active", card.dataset.tab === tabKey);
+  });
+
+  const userListSection = document.getElementById("user-list-section");
+  const historySection = document.getElementById("snapshots-history-section");
+
+  if (tabKey === "snapshots_history") {
+    userListSection.classList.add("hidden");
+    historySection.classList.remove("hidden");
+    renderSnapshotsHistory();
+  } else {
+    userListSection.classList.remove("hidden");
+    historySection.classList.add("hidden");
+    renderUserList();
+  }
+}
+
+// 6. FILTER USERS FOR CURRENT TAB
+function getFilteredUsers() {
+  if (!currentDiff) return [];
+
+  const rawList = currentDiff.diffs[activeTab] || [];
+  const search = document.getElementById("search-input").value.toLowerCase().trim();
+  const filterVerified = document.getElementById("filter-verified").value;
+
+  return rawList.filter(u => {
+    const usernameMatch = (u.username || "").toLowerCase().includes(search);
+    const fullNameMatch = (u.full_name || "").toLowerCase().includes(search);
+    const matchesSearch = !search || usernameMatch || fullNameMatch;
+
+    const matchesVerified = filterVerified === "all" || (filterVerified === "verified" && u.is_verified);
+
+    return matchesSearch && matchesVerified;
+  });
+}
+
+// 7. RENDER USER LIST
+function renderUserList() {
+  const container = document.getElementById("users-container");
+  const users = getFilteredUsers();
+
+  if (users.length === 0) {
+    container.innerHTML = `
+      <div class="empty-user-list">
+        Nenhum usuário encontrado nesta lista.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = users.map(u => {
+    const verifiedIcon = u.is_verified 
+      ? `<span class="verified-badge" title="Verificado">✓</span>` 
+      : "";
+
+    return `
+      <div class="user-card-item">
+        <div class="user-card-left">
+          <img src="${u.profile_pic_url || 'icons/icon128.png'}" alt="${u.username}" class="user-card-avatar" onerror="this.src='icons/icon128.png'">
+          <div class="user-card-names">
+            <a href="https://www.instagram.com/${u.username}/" target="_blank" class="user-card-handle">
+              <span>@${u.username}</span>
+              ${verifiedIcon}
+            </a>
+            <span class="user-card-fullname">${u.full_name || u.username}</span>
+          </div>
+        </div>
+        <div class="user-card-right">
+          <a href="https://www.instagram.com/${u.username}/" target="_blank" class="user-link-btn">
+            Instagram ↗
+          </a>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// 8. RENDER SNAPSHOTS HISTORY
+function renderSnapshotsHistory() {
+  const container = document.getElementById("snapshots-list");
+
+  if (!currentSnapshots || currentSnapshots.length === 0) {
+    container.innerHTML = `<div class="empty-user-list">Nenhum histórico de scan registrado.</div>`;
+    return;
+  }
+
+  container.innerHTML = currentSnapshots.map(s => {
+    const date = new Date(s.timestamp);
+    const formattedDate = date.toLocaleDateString() + " às " + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    return `
+      <div class="snapshot-item">
+        <div class="snapshot-item-left">
+          <span class="snapshot-timestamp">${formattedDate}</span>
+          <span class="snapshot-note">${s.note || 'Sincronização InSnitch'}</span>
+        </div>
+        <div class="snapshot-item-right">
+          <div class="snapshot-metrics-mini">
+            <span><strong>${(s.followers_count || (s.followers ? s.followers.length : 0)).toLocaleString()}</strong> seguidores</span>
+            <span><strong>${(s.following_count || (s.following ? s.following.length : 0)).toLocaleString()}</strong> seguindo</span>
+          </div>
+          <button class="btn-delete-snapshot" onclick="handleDeleteSnapshot(${s.id})">
+            Excluir Scan
+          </button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// 9. DELETE SNAPSHOT HANDLER
+window.handleDeleteSnapshot = async function(snapshotId) {
+  const confirmDelete = confirm("Deseja realmente excluir este scan do histórico?");
+  if (confirmDelete && activeProfile) {
+    await InSnitchDB.deleteSnapshot(snapshotId);
+    await switchProfile(activeProfile.username);
+  }
+};

@@ -1,0 +1,276 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InSnitch • Painel de Seguidores & Unfollows</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+
+  <!-- TOP HEADER NAVBAR -->
+  <header class="navbar">
+    <div class="navbar-container">
+      
+      <!-- LOGO -->
+      <div class="logo-wrapper">
+        <div class="logo-icon">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="white" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+          </svg>
+        </div>
+        <div class="logo-text">
+          <span class="brand-name">InSnitch</span>
+          <span class="brand-sub">Radar Autônomo</span>
+        </div>
+      </div>
+
+      <!-- PROFILE SELECTOR & BACKUP ACTIONS -->
+      <div class="nav-actions">
+        <!-- PROFILE DROPDOWN -->
+        <div class="profile-select-wrapper">
+          <label for="select-profile" class="select-label">Perfil Ativo:</label>
+          <select id="select-profile" class="custom-select">
+            <option value="">Carregando perfis...</option>
+          </select>
+        </div>
+
+        <!-- BACKUP BUTTONS -->
+        <button id="btn-export-backup" class="btn-ghost" title="Exportar backup completo de todos os perfis e históricos em formato JSON">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Backup JSON</span>
+        </button>
+
+        <button id="btn-import-backup-trigger" class="btn-ghost" title="Restaurar backup previamente salvo">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <span>Restaurar</span>
+        </button>
+        <input type="file" id="input-backup-file" accept=".json" class="hidden">
+      </div>
+
+    </div>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="main-layout">
+
+    <!-- EMPTY STATE (NO PROFILES IN DB YET) -->
+    <div id="empty-state" class="empty-state hidden">
+      <div class="empty-card">
+        <div class="empty-icon">👥</div>
+        <h2>Nenhum perfil sincronizado ainda</h2>
+        <p>Abra qualquer perfil no Instagram Web, clique no ícone da extensão <strong>InSnitch</strong> e aperte <strong>"⚡ Sincronizar"</strong>.</p>
+        <div class="empty-steps">
+          <div class="step"><span>1</span> Abra o Instagram em uma aba</div>
+          <div class="step"><span>2</span> Abra o pop-up da extensão</div>
+          <div class="step"><span>3</span> Clique em Sincronizar com InSnitch</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACTIVE PROFILE DASHBOARD VIEW -->
+    <div id="dashboard-content" class="dashboard-content">
+
+      <!-- PROFILE HEADER HERO -->
+      <section class="profile-hero">
+        <div class="profile-hero-left">
+          <div class="avatar-container">
+            <img id="profile-avatar" src="" alt="Avatar" class="profile-avatar" onerror="this.src='icons/icon128.png'">
+          </div>
+          <div class="profile-details">
+            <div class="profile-title-row">
+              <h1 id="profile-name">Carregando...</h1>
+              <span id="profile-verified-badge" class="verified-badge hidden" title="Conta Verificada">✓</span>
+            </div>
+            <div class="profile-handle-row">
+              <a id="profile-link" href="#" target="_blank" class="profile-handle">@username ↗</a>
+              <span id="profile-last-sync" class="last-sync-badge">Última sinc: há instantes</span>
+            </div>
+            <p id="profile-bio" class="profile-bio"></p>
+          </div>
+        </div>
+
+        <div class="profile-hero-right">
+          <div class="hero-stats">
+            <div class="hero-stat-box">
+              <span id="hero-followers-count" class="hero-stat-val">0</span>
+              <span class="hero-stat-lbl">Seguidores</span>
+            </div>
+            <div class="hero-stat-box">
+              <span id="hero-following-count" class="hero-stat-val">0</span>
+              <span class="hero-stat-lbl">Seguindo</span>
+            </div>
+            <div class="hero-stat-box">
+              <span id="hero-posts-count" class="hero-stat-val">0</span>
+              <span class="hero-stat-lbl">Posts</span>
+            </div>
+          </div>
+          <button id="btn-delete-profile" class="btn-delete-profile" title="Excluir este perfil e todos os históricos do banco de dados local">
+            Excluir Perfil
+          </button>
+        </div>
+      </section>
+
+      <!-- METRIC CARDS (6 ESSENTIAL TILES) -->
+      <section class="metrics-grid">
+        
+        <!-- NÃO TE SEGUEM -->
+        <div class="metric-card card-not-following active" data-tab="not_following_back">
+          <div class="metric-card-header">
+            <span class="metric-card-title">Não Te Seguem</span>
+            <span class="metric-card-pill pill-red">Crucial</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-not-following" class="metric-number">0</span>
+            <span class="metric-subtitle">Você segue, mas não te seguem</span>
+          </div>
+        </div>
+
+        <!-- FÃS (VOCÊ NÃO SEGUE) -->
+        <div class="metric-card card-fans" data-tab="fans">
+          <div class="metric-card-header">
+            <span class="metric-card-title">Fãs</span>
+            <span class="metric-card-pill pill-green">Seguidores</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-fans" class="metric-number">0</span>
+            <span class="metric-subtitle">Te seguem, mas você não segue</span>
+          </div>
+        </div>
+
+        <!-- NOVOS SEGUIDORES -->
+        <div class="metric-card card-new" data-tab="new_followers">
+          <div class="metric-card-header">
+            <span class="metric-card-title">Novos Seguidores</span>
+            <span class="metric-card-pill pill-blue">+ Recentes</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-new-followers" class="metric-number">+0</span>
+            <span class="metric-subtitle">Entraram desde o último scan</span>
+          </div>
+        </div>
+
+        <!-- UNFOLLOWS / DEIXARAM DE SEGUIR -->
+        <div class="metric-card card-lost" data-tab="lost_followers">
+          <div class="metric-card-header">
+            <span class="metric-card-title">Deixaram de Seguir</span>
+            <span class="metric-card-pill pill-red">Unfollows</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-lost-followers" class="metric-number">-0</span>
+            <span class="metric-subtitle">Saíram da lista de seguidores</span>
+          </div>
+        </div>
+
+        <!-- NOVOS SEGUIDOS -->
+        <div class="metric-card card-following-diff" data-tab="new_following">
+          <div class="metric-card-header">
+            <span class="metric-card-title">Novos Seguidos</span>
+            <span class="metric-card-pill pill-indigo">Seguindo</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-new-following" class="metric-number">+0</span>
+            <span class="metric-subtitle">Contas que você começou a seguir</span>
+          </div>
+        </div>
+
+        <!-- MÚTUOS -->
+        <div class="metric-card card-mutual" data-tab="mutual">
+          <div class="metric-card-header">
+            <span class="metric-card-title">Mútuos</span>
+            <span class="metric-card-pill pill-amber">Amigos</span>
+          </div>
+          <div class="metric-card-body">
+            <span id="count-mutual" class="metric-number">0</span>
+            <span class="metric-subtitle">Seguem um ao outro</span>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- NAVIGATION TABS -->
+      <nav class="tabs-nav">
+        <button class="tab-btn active" data-tab="not_following_back">
+          <span>Não Te Seguem</span>
+          <span class="tab-badge badge-red" id="tab-badge-not-following">0</span>
+        </button>
+        <button class="tab-btn" data-tab="fans">
+          <span>Fãs</span>
+          <span class="tab-badge badge-green" id="tab-badge-fans">0</span>
+        </button>
+        <button class="tab-btn" data-tab="new_followers">
+          <span>Novos</span>
+          <span class="tab-badge badge-blue" id="tab-badge-new">0</span>
+        </button>
+        <button class="tab-btn" data-tab="lost_followers">
+          <span>Unfollows</span>
+          <span class="tab-badge badge-red" id="tab-badge-lost">0</span>
+        </button>
+        <button class="tab-btn" data-tab="new_following">
+          <span>Novos Seguidos</span>
+          <span class="tab-badge badge-indigo" id="tab-badge-following">0</span>
+        </button>
+        <button class="tab-btn" data-tab="mutual">
+          <span>Mútuos</span>
+          <span class="tab-badge badge-amber" id="tab-badge-mutual">0</span>
+        </button>
+        <button class="tab-btn" data-tab="snapshots_history">
+          <span>Histórico de Scans</span>
+          <span class="tab-badge badge-gray" id="tab-badge-snapshots">0</span>
+        </button>
+      </nav>
+
+      <!-- USER LIST VIEW CONTAINER -->
+      <section id="user-list-section" class="list-section">
+        
+        <!-- TOOLBAR (SEARCH + FILTER + EXPORT) -->
+        <div class="list-toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="search-input" placeholder="Buscar por @username ou nome completo..." autocomplete="off">
+          </div>
+
+          <div class="toolbar-right">
+            <select id="filter-verified" class="filter-select">
+              <option value="all">Todos os usuários</option>
+              <option value="verified">Apenas Verificados ✓</option>
+            </select>
+
+            <button id="btn-export-csv" class="btn-export">
+              <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- LIST CONTAINER -->
+        <div id="users-container" class="users-container">
+          <!-- Dynamically populated user rows -->
+        </div>
+
+      </section>
+
+      <!-- SNAPSHOTS HISTORY VIEW CONTAINER -->
+      <section id="snapshots-history-section" class="history-section hidden">
+        <div class="history-header">
+          <h3>Linha do Tempo de Sincronizações</h3>
+          <p>Cada análise é gravada de forma permanente no banco de dados local. Você pode consultar ou excluir análises individuais.</p>
+        </div>
+        <div id="snapshots-list" class="snapshots-list">
+          <!-- Dynamically populated snapshots -->
+        </div>
+      </section>
+
+    </div>
+
+  </main>
+
+  <!-- SCRIPTS -->
+  <script src="js/db.js"></script>
+  <script src="js/diffEngine.js"></script>
+  <script src="js/exportUtils.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>
