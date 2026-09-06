@@ -1,4 +1,4 @@
-﻿// InSnitch Standalone Dashboard Controller
+// InSnitch Standalone Dashboard Controller
 
 let activeProfile = null;
 let currentDiff = null;
@@ -97,6 +97,23 @@ function setupEventListeners() {
       await loadProfiles();
     }
   });
+
+  // Snapshot Delete Handler (via Event Delegation, avoiding CSP inline onclick block)
+  const snapshotsList = document.getElementById("snapshots-list");
+  if (snapshotsList) {
+    snapshotsList.addEventListener("click", async (e) => {
+      const btn = e.target.closest(".btn-delete-snapshot");
+      if (!btn) return;
+      const snapshotId = btn.dataset.id;
+      if (!snapshotId) return;
+
+      const confirmDelete = confirm("Deseja realmente excluir esta análise do histórico?");
+      if (confirmDelete && activeProfile) {
+        await InSnitchDB.deleteSnapshot(Number(snapshotId));
+        await switchProfile(activeProfile.username);
+      }
+    });
+  }
 }
 
 // 2. LOAD ALL PROFILES
@@ -300,6 +317,17 @@ function getFilteredUsers() {
 }
 
 // 7. RENDER USER LIST
+function getAvatarHtml(u) {
+  const initial = (u.username || "?").charAt(0).toUpperCase();
+  const pic = u.profile_pic_url;
+
+  if (pic) {
+    return `<img src="${pic}" alt="${u.username}" class="user-card-avatar" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=\\'user-card-avatar avatar-fallback\\'>${initial}</div>'">`;
+  }
+  return `<div class="user-card-avatar avatar-fallback">${initial}</div>`;
+}
+
+// 7. RENDER USER LIST
 function renderUserList() {
   const container = document.getElementById("users-container");
   const users = getFilteredUsers();
@@ -321,7 +349,7 @@ function renderUserList() {
     return `
       <div class="user-card-item">
         <div class="user-card-left">
-          <img src="${u.profile_pic_url || 'icons/icon128.png'}" alt="${u.username}" class="user-card-avatar" onerror="this.onerror=null; this.src='icons/icon128.png'">
+          ${getAvatarHtml(u)}
           <div class="user-card-names">
             <a href="https://www.instagram.com/${u.username}/" target="_blank" class="user-card-handle">
               <span>@${u.username}</span>
@@ -364,20 +392,11 @@ function renderSnapshotsHistory() {
             <span><strong>${(s.followers_count || (s.followers ? s.followers.length : 0)).toLocaleString()}</strong> seguidores</span>
             <span><strong>${(s.following_count || (s.following ? s.following.length : 0)).toLocaleString()}</strong> seguindo</span>
           </div>
-          <button class="btn-delete-snapshot" onclick="handleDeleteSnapshot(${s.id})">
-            Excluir Scan
+          <button type="button" class="btn-delete-snapshot" data-id="${s.id}">
+            Excluir Análise
           </button>
         </div>
       </div>
     `;
   }).join("");
 }
-
-// 9. DELETE SNAPSHOT HANDLER
-window.handleDeleteSnapshot = async function(snapshotId) {
-  const confirmDelete = confirm("Deseja realmente excluir este scan do histórico?");
-  if (confirmDelete && activeProfile) {
-    await InSnitchDB.deleteSnapshot(snapshotId);
-    await switchProfile(activeProfile.username);
-  }
-};

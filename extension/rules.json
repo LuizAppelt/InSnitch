@@ -1,0 +1,40 @@
+﻿[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "referer", "operation": "remove" },
+        { "header": "origin", "operation": "remove" }
+      ],
+      "responseHeaders": [
+        { "header": "cross-origin-resource-policy", "operation": "set", "value": "cross-origin" },
+        { "header": "access-control-allow-origin", "operation": "set", "value": "*" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||fbcdn.net",
+      "resourceTypes": ["image", "xmlhttprequest"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "referer", "operation": "remove" },
+        { "header": "origin", "operation": "remove" }
+      ],
+      "responseHeaders": [
+        { "header": "cross-origin-resource-policy", "operation": "set", "value": "cross-origin" },
+        { "header": "access-control-allow-origin", "operation": "set", "value": "*" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||cdninstagram.com",
+      "resourceTypes": ["image", "xmlhttprequest"]
+    }
+  }
+]
