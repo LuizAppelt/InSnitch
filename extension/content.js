@@ -69,153 +69,330 @@ function checkIsOwnProfile(username) {
   return false;
 }
 
-// Extract profile details and target user ID from internal APIs and DOM
-async function extractProfileInfo(username) {
-  const isOwn = checkIsOwnProfile(username);
-  const loggedInId = getCookie('ds_user_id');
+// Extract User ID from Main-World React Fiber tree & window stores
+function extractIdFromMainWorld(username) {
+  return new Promise((resolve) => {
+    const eventId = "insnitch_id_" + Math.random().toString(36).substring(2);
 
-  let profile = {
-    id: isOwn && loggedInId ? loggedInId : null,
-    username: username,
-    full_name: "",
-    biography: "",
-    profile_pic_url: "",
-    is_verified: false,
-    is_private: false,
-    posts_count: 0,
-    followers_count: 0,
-    following_count: 0,
-    is_own_account: isOwn
-  };
-
-  // Strategy 1: Search API (/api/v1/users/search/?q=username)
-  // Highly reliable on Instagram web, returns pk, full_name, profile_pic_url, is_verified, is_private
-  try {
-    const csrf = getCsrfToken();
-    const searchHeaders = {
-      'x-ig-app-id': '936619743392459',
-      'x-requested-with': 'XMLHttpRequest',
-      'x-ig-www-claim': '0',
-      'Accept': '*/*'
-    };
-    if (csrf) searchHeaders['x-csrftoken'] = csrf;
-
-    const searchRes = await fetch(`/api/v1/users/search/?q=${encodeURIComponent(username)}`, {
-      credentials: 'include',
-      headers: searchHeaders
-    });
-
-    if (searchRes.ok) {
-      const searchData = await searchRes.json();
-      const match = (searchData.users || []).find(u => (u.username || "").toLowerCase() === username.toLowerCase());
-      if (match) {
-        const foundId = String(match.pk || match.pk_id || match.id || "");
-        if (foundId) {
-          profile.id = foundId;
-          profile.full_name = match.full_name || profile.full_name;
-          profile.profile_pic_url = match.profile_pic_url || profile.profile_pic_url;
-          profile.is_verified = !!match.is_verified;
-          profile.is_private = !!match.is_private;
-          console.log(`[InSnitch] Target ID resolvido via Search API para @${username}: ${foundId} (Conta própria: ${isOwn})`);
-        }
+    function onResponse(e) {
+      if (e.detail && e.detail.eventId === eventId) {
+        window.removeEventListener("insnitch_id_res", onResponse);
+        resolve(e.detail.userId || null);
       }
     }
-  } catch (err) {
-    console.warn("[InSnitch] Busca via Search API falhou:", err);
+
+    window.addEventListener("insnitch_id_res", onResponse);
+
+    setTimeout(() => {
+      window.removeEventListener("insnitch_id_res", onResponse);
+      resolve(null);
+    }, 700);
+
+    const script = document.createElement("script");
+    script.textContent = `
+      (function() {
+        let foundId = null;
+        try {
+          // 1. Check window._sharedData
+          const profileEntry = window._sharedData?.entry_data?.ProfilePage?.[0];
+          if (profileEntry?.graphql?.user?.id) {
+            foundId = String(profileEntry.graphql.user.id);
+          }
+
+          // 2. Check React Fiber on header, nav, or main elements
+          if (!foundId) {
+            const targets = [
+              document.querySelector('header'),
+              document.querySelector('main'),
+              document.querySelector('header section'),
+              document.querySelector('header button'),
+              document.querySelector('header a')
+            ].filter(Boolean);
+
+            for (const el of targets) {
+              const fiberKey = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+              if (!fiberKey) continue;
+
+              let curr = el[fiberKey];
+              let depth = 0;
+              while (curr && depth < 50) {
+                const p = curr.memoizedProps;
+                if (p) {
+                  if (p.user && (p.user.id || p.user.pk)) {
+                    foundId = String(p.user.id || p.user.pk);
+                    break;
+                  }
+                  if (p.userId) {
+                    foundId = String(p.userId);
+                    break;
+                  }
+                  if (p.profileId) {
+                    foundId = String(p.profileId);
+                    break;
+                  }
+                  if (p.analyticsContext?.target_user_id) {
+                    foundId = String(p.analyticsContext.target_user_id);
+                    break;
+                  }
+                }
+                curr = curr.return;
+                depth++;
+              }
+              if (foundId) break;
+            }
+          }
+        } catch(err) {}
+
+        window.dispatchEvent(new CustomEvent("insnitch_id_res", {
+          detail: { eventId: "${eventId}", userId: foundId }
+        }));
+      })();
+    `;
+    (document.head || document.documentElement).appendChild(script);
+    script.remove();
+  });
+}
+
+// Multi-Tier Target User ID Resolver
+async function resolveTargetUserId(username, isOwn) {
+  const loggedInId = getCookie('ds_user_id');
+
+  // If this is confirmed to be the user's own profile, return ds_user_id directly
+  if (isOwn && loggedInId) {
+    console.log(`[InSnitch] Conta própria confirmada. Usando ds_user_id: ${loggedInId}`);
+    return { id: loggedInId, source: "cookie_ds_user_id" };
   }
 
-  // Strategy 2: web_profile_info
-  if (!profile.id || !profile.followers_count) {
-    try {
-      const csrf = getCsrfToken();
-      const headers = {
-        'x-ig-app-id': '936619743392459',
-        'x-asbd-id': '129477',
-        'x-requested-with': 'XMLHttpRequest',
-        'x-ig-www-claim': '0',
-        'Accept': '*/*'
-      };
-      if (csrf) headers['x-csrftoken'] = csrf;
+  // Tier 1: Clean web_profile_info (Web & i.instagram.com endpoints)
+  const webProfileUrls = [
+    `/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+    `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+    `https://i.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`
+  ];
 
-      const res = await fetch(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`, {
-        headers,
+  for (const url of webProfileUrls) {
+    try {
+      console.log(`[InSnitch] [Tier 1] Testando web_profile_info: ${url}`);
+      const res = await fetch(url, {
+        headers: {
+          'x-ig-app-id': '936619743392459',
+          'Accept': '*/*'
+        },
         credentials: 'include'
       });
 
       if (res.ok) {
         const data = await res.json();
         const u = data?.data?.user;
-        if (u) {
-          profile.id = String(u.id);
-          profile.full_name = u.full_name || profile.full_name;
-          profile.biography = u.biography || profile.biography;
-          profile.profile_pic_url = u.profile_pic_url_hd || u.profile_pic_url || profile.profile_pic_url;
-          profile.is_verified = u.is_verified || profile.is_verified;
-          profile.is_private = u.is_private || profile.is_private;
-          profile.posts_count = u.edge_owner_to_timeline_media?.count || profile.posts_count;
-          profile.followers_count = u.edge_followed_by?.count || profile.followers_count;
-          profile.following_count = u.edge_follow?.count || profile.following_count;
-          console.log(`[InSnitch] Dados obtidos via web_profile_info para @${username} (ID: ${profile.id})`);
+        if (u && u.id) {
+          console.log(`[InSnitch] ✓ Sucesso via web_profile_info para @${username}: ID = ${u.id}`);
+          return {
+            id: String(u.id),
+            full_name: u.full_name || "",
+            biography: u.biography || "",
+            profile_pic_url: u.profile_pic_url_hd || u.profile_pic_url || "",
+            is_verified: !!u.is_verified,
+            is_private: !!u.is_private,
+            posts_count: u.edge_owner_to_timeline_media?.count || 0,
+            followers_count: u.edge_followed_by?.count || 0,
+            following_count: u.edge_follow?.count || 0,
+            source: "web_profile_info"
+          };
         }
+      } else {
+        console.warn(`[InSnitch] web_profile_info (${url}) respondeu HTTP ${res.status}`);
       }
     } catch (e) {
-      console.warn("[InSnitch] web_profile_info indisponível:", e);
+      console.warn(`[InSnitch] Falha em web_profile_info (${url}):`, e.message);
     }
   }
 
-  // Strategy 3: HTML / DOM script tags regex
-  if (!profile.id) {
-    try {
-      const html = document.documentElement.innerHTML;
-      const p1 = new RegExp(`"id":"(\\d+)","username":"${username}"`, 'i');
-      const p2 = new RegExp(`"username":"${username}","id":"(\\d+)"`, 'i');
-      const p3 = new RegExp(`"pk":"(\\d+)"[\\s\\S]{0,200}"username":"${username}"`, 'i');
-      const p4 = new RegExp(`"username":"${username}"[\\s\\S]{0,200}"pk":"(\\d+)"`, 'i');
+  // Tier 2: Topsearch Web Search API (Native web search used by Instagram autocomplete)
+  try {
+    const searchUrl = `/api/v1/web/search/topsearch/?context=blended&query=${encodeURIComponent(username)}`;
+    console.log(`[InSnitch] [Tier 2] Testando Topsearch API: ${searchUrl}`);
+    const searchRes = await fetch(searchUrl, {
+      headers: {
+        'x-ig-app-id': '936619743392459',
+        'Accept': '*/*'
+      },
+      credentials: 'include'
+    });
 
-      const m = html.match(p1) || html.match(p2) || html.match(p3) || html.match(p4);
-      if (m && m[1]) {
-        profile.id = String(m[1]);
-        console.log(`[InSnitch] Target ID extraído do HTML para @${username}: ${profile.id}`);
+    if (searchRes.ok) {
+      const searchData = await searchRes.json();
+      const usersList = searchData.users || [];
+      for (const item of usersList) {
+        const u = item.user || item;
+        if ((u.username || "").toLowerCase() === username.toLowerCase()) {
+          const foundId = String(u.pk || u.pk_id || u.id || "");
+          if (foundId) {
+            console.log(`[InSnitch] ✓ Sucesso via Topsearch para @${username}: ID = ${foundId}`);
+            return {
+              id: foundId,
+              full_name: u.full_name || "",
+              profile_pic_url: u.profile_pic_url || "",
+              is_verified: !!u.is_verified,
+              is_private: !!u.is_private,
+              source: "topsearch"
+            };
+          }
+        }
       }
-    } catch (e) {}
+    } else {
+      console.warn(`[InSnitch] Topsearch respondeu HTTP ${searchRes.status}`);
+    }
+  } catch (err) {
+    console.warn("[InSnitch] Erro em Topsearch:", err.message);
   }
 
-  // Strategy 4: Fallback from DOM elements for visual metadata
+  // Tier 3: i.instagram.com Search API
+  try {
+    const iSearchUrl = `https://i.instagram.com/api/v1/users/search/?q=${encodeURIComponent(username)}`;
+    console.log(`[InSnitch] [Tier 3] Testando i.instagram.com search: ${iSearchUrl}`);
+    const iRes = await fetch(iSearchUrl, {
+      headers: {
+        'x-ig-app-id': '936619743392459',
+        'Accept': '*/*'
+      },
+      credentials: 'include'
+    });
+
+    if (iRes.ok) {
+      const iData = await iRes.json();
+      const usersList = iData.users || [];
+      for (const item of usersList) {
+        const u = item.user || item;
+        if ((u.username || "").toLowerCase() === username.toLowerCase()) {
+          const foundId = String(u.pk || u.pk_id || u.id || "");
+          if (foundId) {
+            console.log(`[InSnitch] ✓ Sucesso via i.instagram.com search para @${username}: ID = ${foundId}`);
+            return {
+              id: foundId,
+              full_name: u.full_name || "",
+              profile_pic_url: u.profile_pic_url || "",
+              is_verified: !!u.is_verified,
+              is_private: !!u.is_private,
+              source: "i_search"
+            };
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("[InSnitch] Erro em i.instagram.com search:", e.message);
+  }
+
+  // Tier 4: Main-World React Fiber Inspection
+  try {
+    console.log(`[InSnitch] [Tier 4] Testando extração via Main-World React Fiber...`);
+    const mainWorldId = await extractIdFromMainWorld(username);
+    if (mainWorldId && (!loggedInId || String(mainWorldId) !== String(loggedInId) || isOwn)) {
+      console.log(`[InSnitch] ✓ Sucesso via Main-World React Fiber para @${username}: ID = ${mainWorldId}`);
+      return { id: String(mainWorldId), source: "react_fiber" };
+    }
+  } catch (e) {
+    console.warn("[InSnitch] Erro em Main-World React Fiber:", e.message);
+  }
+
+  // Tier 5: DOM Meta Tags & Scripts Regex
+  try {
+    console.log(`[InSnitch] [Tier 5] Testando Meta Tags e Scripts do DOM...`);
+    // Meta tag: instapp:owner_user_id
+    const metaOwner = document.querySelector('meta[property="instapp:owner_user_id"], meta[property*="owner_user_id"]');
+    if (metaOwner && metaOwner.content) {
+      const mId = String(metaOwner.content).trim();
+      if (mId && (!loggedInId || mId !== String(loggedInId) || isOwn)) {
+        console.log(`[InSnitch] ✓ Sucesso via Meta tag para @${username}: ID = ${mId}`);
+        return { id: mId, source: "meta_tag" };
+      }
+    }
+
+    // Scripts search
+    for (const s of document.scripts) {
+      const txt = s.textContent || "";
+      if (!txt || !txt.includes(username)) continue;
+
+      const m = txt.match(new RegExp(`"username"\\s*:\\s*"${username}"[\\s\\S]{0,300}?"(?:id|pk|user_id)"\\s*:\\s*"?(\\d+)"?`, 'i')) ||
+                txt.match(new RegExp(`"(?:id|pk|user_id)"\\s*:\\s*"?(\\d+)"?[\\s\\S]{0,300}?"username"\\s*:\\s*"${username}"`, 'i')) ||
+                txt.match(new RegExp(`"${username}"[\\s\\S]{0,200}?"id"\\s*:\\s*"(\\d+)"`, 'i'));
+
+      if (m && m[1]) {
+        const foundId = String(m[1]);
+        if (!loggedInId || foundId !== String(loggedInId) || isOwn) {
+          console.log(`[InSnitch] ✓ Sucesso via Script regex para @${username}: ID = ${foundId}`);
+          return { id: foundId, source: "script_regex" };
+        }
+      }
+    }
+
+    // Generic props in HTML
+    const html = document.documentElement.innerHTML;
+    const genericMatches = html.match(/"props"\s*:\s*\{[^}]*"user_id"\s*:\s*"(\d+)"/i) ||
+                           html.match(/"profile_id"\s*:\s*"(\d+)"/i);
+    if (genericMatches && genericMatches[1]) {
+      const gId = String(genericMatches[1]);
+      if (!loggedInId || gId !== String(loggedInId) || isOwn) {
+        console.log(`[InSnitch] ✓ Sucesso via Generic Props HTML para @${username}: ID = ${gId}`);
+        return { id: gId, source: "html_props" };
+      }
+    }
+  } catch (e) {
+    console.warn("[InSnitch] Erro em Meta Tags / Scripts:", e.message);
+  }
+
+  // Tier 6: If confirmed own profile, use ds_user_id
+  if (isOwn && loggedInId) {
+    return { id: loggedInId, source: "cookie_ds_user_id" };
+  }
+
+  return null;
+}
+
+// Extract profile details and target user ID from internal APIs and DOM
+async function extractProfileInfo(username) {
+  const isOwn = checkIsOwnProfile(username);
+  const resolved = await resolveTargetUserId(username, isOwn);
+
   const nameEl = document.querySelector('header section h2, header section h1');
   const bioEl = document.querySelector('header section h1 + div, header section .-vDIg');
   const avatarEl = document.querySelector('header img');
 
-  if (!profile.full_name && nameEl) profile.full_name = nameEl.innerText.trim();
-  if (!profile.biography && bioEl) profile.biography = bioEl.innerText.trim();
-  if (!profile.profile_pic_url && avatarEl) profile.profile_pic_url = avatarEl.src;
-
-  // Extract count numbers from header links if not populated yet
-  if (!profile.followers_count) {
+  let followersCount = resolved?.followers_count || 0;
+  if (!followersCount) {
     try {
       const followersLink = document.querySelector('a[href$="/followers/"] span, a[href$="/followers/"] [title]');
       if (followersLink) {
         const title = followersLink.getAttribute("title") || followersLink.innerText;
-        profile.followers_count = parseInt(title.replace(/\D/g, ""), 10) || 0;
+        followersCount = parseInt(title.replace(/\D/g, ""), 10) || 0;
       }
     } catch (e) {}
   }
 
-  if (!profile.following_count) {
+  let followingCount = resolved?.following_count || 0;
+  if (!followingCount) {
     try {
       const followingLink = document.querySelector('a[href$="/following/"] span, a[href$="/following/"] [title]');
       if (followingLink) {
         const title = followingLink.getAttribute("title") || followingLink.innerText;
-        profile.following_count = parseInt(title.replace(/\D/g, ""), 10) || 0;
+        followingCount = parseInt(title.replace(/\D/g, ""), 10) || 0;
       }
     } catch (e) {}
   }
 
-  // Final check: If own profile confirmed, ensure ID is set from ds_user_id
-  if (isOwn && !profile.id && loggedInId) {
-    profile.id = loggedInId;
-  }
-
-  return profile;
+  return {
+    id: resolved?.id || null,
+    username: username,
+    full_name: resolved?.full_name || (nameEl ? nameEl.innerText.trim() : username),
+    biography: resolved?.biography || (bioEl ? bioEl.innerText.trim() : ""),
+    profile_pic_url: resolved?.profile_pic_url || (avatarEl ? avatarEl.src : ""),
+    is_verified: resolved?.is_verified ?? !!document.querySelector('header [title="Verificado"]'),
+    is_private: resolved?.is_private || false,
+    posts_count: resolved?.posts_count || 0,
+    followers_count: followersCount,
+    following_count: followingCount,
+    is_own_account: isOwn
+  };
 }
 
 // Smart Multi-Route Cascade Fetcher for Single Page
@@ -335,9 +512,7 @@ async function fetchUserList(userId, type = "followers", onProgress) {
 
   const headers = {
     'x-ig-app-id': '936619743392459',
-    'x-asbd-id': '129477',
     'x-requested-with': 'XMLHttpRequest',
-    'x-ig-www-claim': '0',
     'Accept': '*/*'
   };
   if (csrf) headers['x-csrftoken'] = csrf;
