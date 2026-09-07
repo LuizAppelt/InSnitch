@@ -145,9 +145,30 @@ async function deleteProfile(username) {
           snapStore.delete(s.id);
         }
       }
-      resolve(true);
     };
-    allReq.onerror = (e) => reject(e.target.error);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function deleteSnapshotsForProfile(username) {
+  const cleanUsername = (username || "").toLowerCase().replace(/[@/]/g, "").trim();
+  const db = await openDB();
+  const tx = db.transaction("snapshots", "readwrite");
+  const snapStore = tx.objectStore("snapshots");
+
+  return new Promise((resolve, reject) => {
+    const allReq = snapStore.getAll();
+    allReq.onsuccess = () => {
+      const allSnaps = allReq.result || [];
+      for (const s of allSnaps) {
+        if (s.username === cleanUsername) {
+          snapStore.delete(s.id);
+        }
+      }
+    };
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
   });
 }
 
@@ -337,6 +358,7 @@ window.InSnitchDB = {
   getSnapshotById,
   getLatestTwoSnapshots,
   deleteSnapshot,
+  deleteSnapshotsForProfile,
   exportDatabaseBackup,
   importDatabaseBackup
 };

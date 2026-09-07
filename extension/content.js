@@ -31,69 +31,191 @@ function getCurrentPageUsername() {
   return path[0].toLowerCase();
 }
 
-// Extract profile details from DOM or internal API
+// Check if the currently viewed profile belongs to the logged-in user
+function checkIsOwnProfile(username) {
+  // 1. Standard "Edit Profile" link on Instagram web
+  if (document.querySelector('a[href*="/accounts/edit/"]')) {
+    return true;
+  }
+
+  // 2. Buttons / links with Edit Profile text
+  const headerEls = document.querySelectorAll('header a, header button');
+  for (const el of headerEls) {
+    const text = (el.innerText || "").toLowerCase().trim();
+    if (text === "editar perfil" || text === "edit profile" || text === "compartilhar perfil" || text === "share profile") {
+      return true;
+    }
+  }
+
+  // 3. Clear indicator of third-party profile: Follow / Message buttons
+  for (const el of headerEls) {
+    const text = (el.innerText || "").toLowerCase().trim();
+    if (text === "seguir" || text === "seguindo" || text === "follow" || text === "following" || text.includes("mensagem") || text.includes("message")) {
+      return false;
+    }
+  }
+
+  // 4. Sidebar / bottom navigation profile link
+  try {
+    const navProfileLink = document.querySelector('a[href^="/"][role="link"]:has(img), nav a[href^="/"]:has(img)');
+    if (navProfileLink && username) {
+      const navUser = (navProfileLink.getAttribute("href") || "").replace(/\//g, "").toLowerCase().trim();
+      if (navUser && navUser === username.toLowerCase()) {
+        return true;
+      }
+    }
+  } catch (e) {}
+
+  return false;
+}
+
+// Extract profile details and target user ID from internal APIs and DOM
 async function extractProfileInfo(username) {
+  const isOwn = checkIsOwnProfile(username);
+  const loggedInId = getCookie('ds_user_id');
+
+  let profile = {
+    id: isOwn && loggedInId ? loggedInId : null,
+    username: username,
+    full_name: "",
+    biography: "",
+    profile_pic_url: "",
+    is_verified: false,
+    is_private: false,
+    posts_count: 0,
+    followers_count: 0,
+    following_count: 0,
+    is_own_account: isOwn
+  };
+
+  // Strategy 1: Search API (/api/v1/users/search/?q=username)
+  // Highly reliable on Instagram web, returns pk, full_name, profile_pic_url, is_verified, is_private
   try {
     const csrf = getCsrfToken();
-    const headers = {
+    const searchHeaders = {
       'x-ig-app-id': '936619743392459',
-      'x-asbd-id': '129477',
       'x-requested-with': 'XMLHttpRequest',
       'x-ig-www-claim': '0',
       'Accept': '*/*'
     };
-    if (csrf) headers['x-csrftoken'] = csrf;
+    if (csrf) searchHeaders['x-csrftoken'] = csrf;
 
-    const res = await fetch(`https://www.instagram.com/api/v1/users/web_profile_info/?username=${username}`, {
-      headers,
-      credentials: 'include'
+    const searchRes = await fetch(`/api/v1/users/search/?q=${encodeURIComponent(username)}`, {
+      credentials: 'include',
+      headers: searchHeaders
     });
 
-    if (res.ok) {
-      const data = await res.json();
-      const u = data?.data?.user;
-      if (u) {
-        return {
-          id: u.id,
-          username: u.username,
-          full_name: u.full_name || "",
-          biography: u.biography || "",
-          profile_pic_url: u.profile_pic_url_hd || u.profile_pic_url || "",
-          is_verified: u.is_verified || false,
-          is_private: u.is_private || false,
-          posts_count: u.edge_owner_to_timeline_media?.count || 0,
-          followers_count: u.edge_followed_by?.count || 0,
-          following_count: u.edge_follow?.count || 0
-        };
+    if (searchRes.ok) {
+      const searchData = await searchRes.json();
+      const match = (searchData.users || []).find(u => (u.username || "").toLowerCase() === username.toLowerCase());
+      if (match) {
+        const foundId = String(match.pk || match.pk_id || match.id || "");
+        if (foundId) {
+          profile.id = foundId;
+          profile.full_name = match.full_name || profile.full_name;
+          profile.profile_pic_url = match.profile_pic_url || profile.profile_pic_url;
+          profile.is_verified = !!match.is_verified;
+          profile.is_private = !!match.is_private;
+          console.log(`[InSnitch] Target ID resolvido via Search API para @${username}: ${foundId} (Conta própria: ${isOwn})`);
+        }
       }
     }
-  } catch (e) {
-    console.warn("[InSnitch] Falha ao obter dados via web_profile_info, tentando via DOM:", e);
+  } catch (err) {
+    console.warn("[InSnitch] Busca via Search API falhou:", err);
   }
 
-  // Fallback: Extract from DOM
+  // Strategy 2: web_profile_info
+  if (!profile.id || !profile.followers_count) {
+    try {
+      const csrf = getCsrfToken();
+      const headers = {
+        'x-ig-app-id': '936619743392459',
+        'x-asbd-id': '129477',
+        'x-requested-with': 'XMLHttpRequest',
+        'x-ig-www-claim': '0',
+        'Accept': '*/*'
+      };
+      if (csrf) headers['x-csrftoken'] = csrf;
+
+      const res = await fetch(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`, {
+        headers,
+        credentials: 'include'
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const u = data?.data?.user;
+        if (u) {
+          profile.id = String(u.id);
+          profile.full_name = u.full_name || profile.full_name;
+          profile.biography = u.biography || profile.biography;
+          profile.profile_pic_url = u.profile_pic_url_hd || u.profile_pic_url || profile.profile_pic_url;
+          profile.is_verified = u.is_verified || profile.is_verified;
+          profile.is_private = u.is_private || profile.is_private;
+          profile.posts_count = u.edge_owner_to_timeline_media?.count || profile.posts_count;
+          profile.followers_count = u.edge_followed_by?.count || profile.followers_count;
+          profile.following_count = u.edge_follow?.count || profile.following_count;
+          console.log(`[InSnitch] Dados obtidos via web_profile_info para @${username} (ID: ${profile.id})`);
+        }
+      }
+    } catch (e) {
+      console.warn("[InSnitch] web_profile_info indisponível:", e);
+    }
+  }
+
+  // Strategy 3: HTML / DOM script tags regex
+  if (!profile.id) {
+    try {
+      const html = document.documentElement.innerHTML;
+      const p1 = new RegExp(`"id":"(\\d+)","username":"${username}"`, 'i');
+      const p2 = new RegExp(`"username":"${username}","id":"(\\d+)"`, 'i');
+      const p3 = new RegExp(`"pk":"(\\d+)"[\\s\\S]{0,200}"username":"${username}"`, 'i');
+      const p4 = new RegExp(`"username":"${username}"[\\s\\S]{0,200}"pk":"(\\d+)"`, 'i');
+
+      const m = html.match(p1) || html.match(p2) || html.match(p3) || html.match(p4);
+      if (m && m[1]) {
+        profile.id = String(m[1]);
+        console.log(`[InSnitch] Target ID extraído do HTML para @${username}: ${profile.id}`);
+      }
+    } catch (e) {}
+  }
+
+  // Strategy 4: Fallback from DOM elements for visual metadata
   const nameEl = document.querySelector('header section h2, header section h1');
   const bioEl = document.querySelector('header section h1 + div, header section .-vDIg');
   const avatarEl = document.querySelector('header img');
 
-  let id = null;
-  const isOwnProfile = !!document.querySelector('a[href*="/accounts/edit/"], header button');
-  if (isOwnProfile && getCookie('ds_user_id')) {
-    id = getCookie('ds_user_id');
+  if (!profile.full_name && nameEl) profile.full_name = nameEl.innerText.trim();
+  if (!profile.biography && bioEl) profile.biography = bioEl.innerText.trim();
+  if (!profile.profile_pic_url && avatarEl) profile.profile_pic_url = avatarEl.src;
+
+  // Extract count numbers from header links if not populated yet
+  if (!profile.followers_count) {
+    try {
+      const followersLink = document.querySelector('a[href$="/followers/"] span, a[href$="/followers/"] [title]');
+      if (followersLink) {
+        const title = followersLink.getAttribute("title") || followersLink.innerText;
+        profile.followers_count = parseInt(title.replace(/\D/g, ""), 10) || 0;
+      }
+    } catch (e) {}
   }
 
-  return {
-    id: id,
-    username: username,
-    full_name: nameEl ? nameEl.innerText : username,
-    biography: bioEl ? bioEl.innerText : "",
-    profile_pic_url: avatarEl ? avatarEl.src : "",
-    is_verified: !!document.querySelector('header [title="Verificado"]'),
-    is_private: false,
-    posts_count: 0,
-    followers_count: 0,
-    following_count: 0
-  };
+  if (!profile.following_count) {
+    try {
+      const followingLink = document.querySelector('a[href$="/following/"] span, a[href$="/following/"] [title]');
+      if (followingLink) {
+        const title = followingLink.getAttribute("title") || followingLink.innerText;
+        profile.following_count = parseInt(title.replace(/\D/g, ""), 10) || 0;
+      }
+    } catch (e) {}
+  }
+
+  // Final check: If own profile confirmed, ensure ID is set from ds_user_id
+  if (isOwn && !profile.id && loggedInId) {
+    profile.id = loggedInId;
+  }
+
+  return profile;
 }
 
 // Smart Multi-Route Cascade Fetcher for Single Page
@@ -265,12 +387,7 @@ async function fetchUserList(userId, type = "followers", onProgress) {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "GET_CURRENT_PROFILE") {
     const username = getCurrentPageUsername();
-    let isOwnProfile = !!document.querySelector('a[href*="/accounts/edit/"]');
-    if (!isOwnProfile && getCookie('ds_user_id')) {
-      // Check if logged in username matches page username
-      const profileLink = document.querySelector(`a[href="/${username}/"]`);
-      if (profileLink && document.querySelector('a[href*="/accounts/edit/"]')) isOwnProfile = true;
-    }
+    const isOwnProfile = checkIsOwnProfile(username);
 
     let followersCount = 0;
     try {
@@ -298,40 +415,27 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return;
         }
 
+        const isOwn = checkIsOwnProfile(username);
+        const loggedInId = getCookie('ds_user_id');
+
         // 1. Extract Profile Info
         chrome.runtime.sendMessage({ action: "UPDATE_STATUS", message: "Obtendo dados do perfil..." });
         const profileInfo = await extractProfileInfo(username);
-
-        // If user ID was not found, search for it
         let targetId = profileInfo.id;
-        if (!targetId) {
-          try {
-            const csrf = getCsrfToken();
-            const searchHeaders = {
-              'x-ig-app-id': '936619743392459',
-              'x-requested-with': 'XMLHttpRequest',
-              'x-ig-www-claim': '0'
-            };
-            if (csrf) searchHeaders['x-csrftoken'] = csrf;
 
-            const searchRes = await fetch(`/api/v1/users/search/?q=${encodeURIComponent(username)}`, {
-              credentials: 'include',
-              headers: searchHeaders
-            });
-            if (searchRes.ok) {
-              const searchData = await searchRes.json();
-              const match = (searchData.users || []).find(u => u.username.toLowerCase() === username.toLowerCase());
-              if (match) {
-                targetId = match.pk || match.pk_id || match.id;
-                if (!profileInfo.profile_pic_url) profileInfo.profile_pic_url = match.profile_pic_url;
-                if (!profileInfo.full_name) profileInfo.full_name = match.full_name;
-              }
-            }
-          } catch (e) {}
+        // Anti-Contamination Security Guard:
+        // If it's a third-party profile, targetId MUST NOT match the logged-in user's ds_user_id
+        if (!isOwn && loggedInId && String(targetId) === String(loggedInId)) {
+          console.error(`[InSnitch] ALERTA DE SEGURANÇA: targetId (${targetId}) para @${username} colidiu com ds_user_id (${loggedInId}). Abortando.`);
+          sendResponse({ 
+            success: false, 
+            error: `Erro de isolamento de conta: O Instagram identificou o ID da sua própria conta em vez de @${username}. Recarregue a página de @${username} (F5) e tente novamente.` 
+          });
+          return;
         }
 
         if (!targetId) {
-          sendResponse({ success: false, error: "Não foi possível resolver o ID deste perfil. Recarregue a página (F5) e tente novamente." });
+          sendResponse({ success: false, error: `Não foi possível resolver o ID de @${username}. Recarregue a página (F5) e tente novamente.` });
           return;
         }
 
@@ -339,7 +443,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         let followers = [];
         let following = [];
 
-        console.log(`[InSnitch] Extraindo @${profileInfo.username} (Modo: ${targetMode}, ID: ${targetId})`);
+        console.log(`[InSnitch] Extraindo @${profileInfo.username} (Modo: ${targetMode}, ID: ${targetId}, É conta própria: ${isOwn})`);
 
         // 2. Fetch Followers (if mode is 'both' or 'followers')
         if (targetMode === "both" || targetMode === "followers") {
@@ -383,7 +487,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             is_private: profileInfo.is_private,
             posts_count: profileInfo.posts_count,
             followers_count: profileInfo.followers_count || followers.length,
-            following_count: profileInfo.following_count || following.length
+            following_count: profileInfo.following_count || following.length,
+            is_own_account: isOwn
           },
           followers: followers,
           following: following,

@@ -84,7 +84,7 @@
             <div class="profile-title-row">
               <h1 id="profile-name">Carregando...</h1>
               <span id="profile-verified-badge" class="verified-badge hidden" title="Conta Verificada">✓</span>
-              <span id="profile-context-badge" class="profile-context-badge">Sua Conta</span>
+              <button type="button" id="profile-context-badge" class="profile-context-badge" title="Clique para alternar entre 'Sua Conta' e 'Perfil Monitorado'">Sua Conta</button>
             </div>
             <div class="profile-handle-row">
               <a id="profile-link" href="#" target="_blank" class="profile-handle">@username ↗</a>
@@ -109,11 +109,29 @@
               <span class="hero-stat-lbl">Posts</span>
             </div>
           </div>
-          <button id="btn-delete-profile" class="btn-delete-profile" title="Excluir este perfil e todos os históricos do banco de dados local">
-            Excluir Perfil
-          </button>
+          <div class="hero-actions-row">
+            <button id="btn-clear-history" class="btn-clear-history" title="Limpar todas as análises salvas deste perfil para resincronizar do zero">
+              Limpar Histórico
+            </button>
+            <button id="btn-delete-profile" class="btn-delete-profile" title="Excluir este perfil e todos os históricos do banco de dados local">
+              Excluir Perfil
+            </button>
+          </div>
         </div>
       </section>
+
+      <!-- CONTAMINATION WARNING BANNER -->
+      <div id="contamination-banner" class="contamination-banner hidden">
+        <div class="contamination-banner-content">
+          <span class="contamination-banner-icon">⚠️</span>
+          <div class="contamination-banner-text">
+            <strong>Aviso de Isolamento:</strong> Os dados deste perfil monitorado contêm seguidores herdados da sua própria conta em versões anteriores. Clique ao lado para resetar o histórico deste perfil.
+          </div>
+          <button id="btn-fix-contamination" class="btn-fix-contamination">
+            Limpar Dados Herdados
+          </button>
+        </div>
+      </div>
 
       <!-- TEMPORAL COMPARE BAR (SELECT SNAPSHOTS TO COMPARE) -->
       <section class="compare-bar" id="compare-bar">

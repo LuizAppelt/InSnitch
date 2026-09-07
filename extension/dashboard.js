@@ -98,6 +98,40 @@ function setupEventListeners() {
     }
   });
 
+  // Clear Profile History (Wipes snapshots but keeps profile)
+  const btnClearHistory = document.getElementById("btn-clear-history");
+  if (btnClearHistory) {
+    btnClearHistory.addEventListener("click", async () => {
+      if (!activeProfile) return;
+      const confirmClear = confirm(`Deseja limpar todo o histórico de análises salvas de @${activeProfile.username}? O perfil continuará cadastrado.`);
+      if (confirmClear) {
+        await InSnitchDB.deleteSnapshotsForProfile(activeProfile.username);
+        await switchProfile(activeProfile.username);
+      }
+    });
+  }
+
+  // Toggle Profile Context Badge (Sua Conta <-> Perfil Monitorado)
+  const contextBadgeBtn = document.getElementById("profile-context-badge");
+  if (contextBadgeBtn) {
+    contextBadgeBtn.addEventListener("click", async () => {
+      if (!activeProfile) return;
+      activeProfile.is_own_account = !activeProfile.is_own_account;
+      await InSnitchDB.saveProfile(activeProfile);
+      await switchProfile(activeProfile.username);
+    });
+  }
+
+  // Fix Contamination Button
+  const btnFixContamination = document.getElementById("btn-fix-contamination");
+  if (btnFixContamination) {
+    btnFixContamination.addEventListener("click", async () => {
+      if (!activeProfile) return;
+      await InSnitchDB.deleteSnapshotsForProfile(activeProfile.username);
+      await switchProfile(activeProfile.username);
+    });
+  }
+
   // Compare Selectors Change Listeners
   const selectCurrent = document.getElementById("select-compare-current");
   const selectPrevious = document.getElementById("select-compare-previous");
@@ -255,6 +289,35 @@ async function switchProfile(username) {
 
   // Load all snapshots and populate temporal compare selectors
   currentSnapshots = await InSnitchDB.getSnapshotsForProfile(username);
+
+  // Check for contaminated snapshots from earlier versions
+  const contaminationBanner = document.getElementById("contamination-banner");
+  if (contaminationBanner) {
+    let isContaminated = false;
+    if (!isOwn && currentSnapshots.length > 0) {
+      try {
+        const allProfiles = await InSnitchDB.getAllProfiles();
+        const ownProf = allProfiles.find(p => p.is_own_account);
+        if (ownProf) {
+          const ownSnaps = await InSnitchDB.getSnapshotsForProfile(ownProf.username);
+          if (ownSnaps.length > 0 && ownSnaps[0].followers && currentSnapshots[0].followers) {
+            const ownCount = ownSnaps[0].followers.length;
+            const currCount = currentSnapshots[0].followers.length;
+            if (ownCount > 0 && ownCount === currCount) {
+              const sampleMatch = currentSnapshots[0].followers.slice(0, 5).every((u, i) => u.username === ownSnaps[0].followers[i]?.username);
+              if (sampleMatch) isContaminated = true;
+            }
+          }
+        }
+      } catch (e) {}
+    }
+    if (isContaminated) {
+      contaminationBanner.classList.remove("hidden");
+    } else {
+      contaminationBanner.classList.add("hidden");
+    }
+  }
+
   populateCompareSelectors();
 }
 
@@ -277,8 +340,15 @@ function populateCompareSelectors() {
   const formatOpt = (s) => {
     const d = new Date(s.timestamp);
     const dateStr = d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const count = (s.followers_count || (s.followers ? s.followers.length : 0)).toLocaleString();
-    return `${dateStr} (${count} seg.)`;
+    const fCount = s.followers_count || (s.followers ? s.followers.length : 0);
+    const ingCount = s.following_count || (s.following ? s.following.length : 0);
+    if (fCount > 0 && ingCount > 0) {
+      return `${dateStr} (${fCount} seg. / ${ingCount} seguindo)`;
+    } else if (fCount > 0) {
+      return `${dateStr} (${fCount} seg.)`;
+    } else {
+      return `${dateStr} (${ingCount} seguindo)`;
+    }
   };
 
   // Populate Analysis A (Current)

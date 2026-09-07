@@ -170,13 +170,32 @@ function setupEventListeners() {
             // 2. Check previous snapshot for mode preservation
             const { latest: prevSnapshot } = await InSnitchDB.getLatestTwoSnapshots(username);
 
+            let safePrevSnapshot = prevSnapshot;
+            // If this is a monitored profile, check if prevSnapshot followers were contaminated by own account
+            if (!payload.profile.is_own_account && prevSnapshot && prevSnapshot.followers?.length > 0) {
+              try {
+                const allProfiles = await InSnitchDB.getAllProfiles();
+                const ownProfile = allProfiles.find(p => p.is_own_account);
+                if (ownProfile) {
+                  const { latest: ownLatest } = await InSnitchDB.getLatestTwoSnapshots(ownProfile.username);
+                  if (ownLatest && ownLatest.followers?.length === prevSnapshot.followers.length) {
+                    const sampleMatch = prevSnapshot.followers.slice(0, 5).every((u, i) => u.username === ownLatest.followers[i]?.username);
+                    if (sampleMatch) {
+                      console.warn("[InSnitch] Descartando seguidores contaminados de snapshot anterior.");
+                      safePrevSnapshot = null;
+                    }
+                  }
+                }
+              } catch (e) {}
+            }
+
             let finalFollowers = payload.followers || [];
             let finalFollowing = payload.following || [];
 
-            if (currentTargetMode === "following" && prevSnapshot) {
-              finalFollowers = prevSnapshot.followers || [];
-            } else if (currentTargetMode === "followers" && prevSnapshot) {
-              finalFollowing = prevSnapshot.following || [];
+            if (currentTargetMode === "following" && safePrevSnapshot) {
+              finalFollowers = safePrevSnapshot.followers || [];
+            } else if (currentTargetMode === "followers" && safePrevSnapshot) {
+              finalFollowing = safePrevSnapshot.following || [];
             }
 
             // 3. Save snapshot
