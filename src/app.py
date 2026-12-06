@@ -1,13 +1,23 @@
 import os
 import re
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Tuple
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from src.config import BASE_DIR, GEMINI_API_KEY
+from src.config import (
+    BASE_DIR,
+    GEMINI_API_KEY,
+    GITHUB_REPO,
+    GITHUB_TOKEN,
+    INSTAGRAM_SESSION_COOKIE,
+    MOCK_MODE_DEFAULT,
+    MUSE_SYNC_ENABLED,
+)
+from src.muse_snapshot import build_muse_snapshot, diff_muse_snapshots
+from src.muse_sync import push_muse_snapshot_to_github
 from src.database import (
     init_db,
     save_profile,
@@ -63,6 +73,18 @@ class SettingsRequest(BaseModel):
     gemini_api_key: Optional[str] = None
     instagram_session_cookie: Optional[str] = None
     mock_mode_default: Optional[bool] = None
+    # Sincronizar com a Muse: token guardado SO localmente (SQLite do
+    # dashboard / .env). Nunca e devolvido pela API, so mascarado.
+    github_token: Optional[str] = None
+    muse_sync_enabled: Optional[bool] = None
+
+class MuseSyncRequest(BaseModel):
+    username: str
+    # Opcional e transitorio: se informado, usa este token so nesta
+    # chamada. Se omitido, usa o token salvo nas Configuracoes / .env.
+    github_token: Optional[str] = None
+    repo: Optional[str] = None
+    branch: Optional[str] = "main"
 
 class ExtensionUserItem(BaseModel):
     username: str
@@ -213,8 +235,12 @@ async def extension_import(req: ExtensionImportRequest):
         for g in req.following
     ]
 
-    expected_followers = req.followers_count or req.profile.followers_count or 0
-    expected_following = req.following_count or req.profile.following_count or 0
+    # ExtensionProfileData nao tem followers_count/following_count (so
+    # posts_count): usar os campos do proprio request, com fallback para
+    # o tamanho da lista. Antes, `req.profile.followers_count` levantava
+    # AttributeError e TODA importacao da extensao falhava com 500.
+    expected_followers = req.followers_count or len(followers_list) or 0
+    expected_following = req.following_count or len(following_list) or 0
 
     # Handling mode-specific list preservation
     if target_mode == "following":
@@ -319,6 +345,87 @@ async def extension_import(req: ExtensionImportRequest):
 async def list_profiles():
     profiles = get_all_profiles()
     return {"profiles": profiles}
+
+# --- Sincronizacao com a Muse (assistente) -------------------------------
+# A Muse nao alcanca localhost:8000 e nao tem webhook publico. A ponte e
+# o GitHub: o snapshot completo de seguidores vai para
+# data/muse_snapshot.json no repo, e a Muse le esse arquivo nas
+# varreduras das 09h e 19h e avisa no chat quem sumiu.
+
+def _latest_followers_for_profile(profile_id: int):
+    latest_snap, _ = get_latest_two_snapshots(profile_id)
+    if not latest_snap:
+        return None, []
+    return latest_snap, get_snapshot_users(latest_snap["id"], user_type="follower")
+
+@app.get("/api/profiles/{username}/muse-snapshot")
+async def get_muse_snapshot(username: str):
+    """Exporta o ultimo snapshot de seguidores no formato da Muse.
+
+    Nao envia nada ao GitHub: so devolve o JSON para a extensao ou para
+    confererencia manual. O envio e feito por POST /api/muse-sync.
+    """
+    clean_username = sanitize_username(username)
+    profile = get_profile_by_username(clean_username)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Perfil não encontrado.")
+    latest_snap, followers = _latest_followers_for_profile(profile["id"])
+    if not latest_snap:
+        raise HTTPException(status_code=404, detail="Nenhum snapshot encontrado.")
+    return build_muse_snapshot(
+        account=clean_username,
+        followers=followers,
+        source="insnitch-backend",
+        checked_at=latest_snap.get("timestamp"),
+        profile_follower_count=latest_snap.get("followers_count"),
+    )
+
+@app.post("/api/muse-sync")
+async def muse_sync(req: MuseSyncRequest):
+    """Envia o ultimo snapshot de seguidores para o GitHub (data/muse_snapshot.json).
+
+    So funciona se o sync estiver ativado e houver um GitHub token
+    (nas Configuracoes, no .env, ou no corpo desta chamada). Sem token,
+    responde 400 com instrucao clara -- o dashboard local nao e afetado.
+    """
+    clean_username = sanitize_username(req.username)
+    if not clean_username:
+        raise HTTPException(status_code=400, detail="Nome de usuário inválido.")
+    enabled = get_setting("muse_sync_enabled", str(MUSE_SYNC_ENABLED)).lower() in ("true", "1", "yes")
+    if not enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="Sincronizar com a Muse esta desativado. Ative nas Configuracoes do dashboard (ou MUSE_SYNC_ENABLED=true no .env) e informe um GitHub token.",
+        )
+    token = (req.github_token or "").strip() or get_setting("github_token", GITHUB_TOKEN) or GITHUB_TOKEN
+    if not token:
+        raise HTTPException(
+            status_code=400,
+            detail="Falta o GitHub token. Crie um fine-grained token (somente InSnitch, Contents: Read and write) e informe nas Configuracoes ou em GITHUB_TOKEN no .env.",
+        )
+    profile = get_profile_by_username(clean_username)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Perfil não encontrado.")
+    latest_snap, followers = _latest_followers_for_profile(profile["id"])
+    if not latest_snap or not followers:
+        raise HTTPException(status_code=400, detail="Nenhum snapshot de seguidores para sincronizar. Sincronize a extensao primeiro.")
+    snapshot = build_muse_snapshot(
+        account=clean_username,
+        followers=followers,
+        source="insnitch-backend",
+        checked_at=latest_snap.get("timestamp"),
+        profile_follower_count=latest_snap.get("followers_count"),
+    )
+    try:
+        result = push_muse_snapshot_to_github(
+            snapshot,
+            token=token,
+            repo=(req.repo or GITHUB_REPO),
+            branch=(req.branch or "main"),
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"success": True, "snapshot": snapshot, "github": result}
 
 @app.delete("/api/profiles/{username}")
 async def delete_profile_endpoint(username: str):
@@ -500,17 +607,22 @@ async def trigger_ai_report(username: str):
 
 @app.get("/api/settings")
 async def get_app_settings():
-    from src.config import INSTAGRAM_SESSION_COOKIE, MOCK_MODE_DEFAULT
     key = get_setting("gemini_api_key", GEMINI_API_KEY)
     cookie = get_setting("instagram_session_cookie", INSTAGRAM_SESSION_COOKIE)
     mock_mode = get_setting("mock_mode_default", str(MOCK_MODE_DEFAULT)).lower() in ("true", "1", "yes")
+    gh_token = get_setting("github_token", GITHUB_TOKEN)
+    muse_enabled = get_setting("muse_sync_enabled", str(MUSE_SYNC_ENABLED)).lower() in ("true", "1", "yes")
 
     return {
         "has_gemini_key": bool(key and len(key) > 5),
         "gemini_api_key_masked": f"{key[:6]}...{key[-4:]}" if (key and len(key) > 10) else "",
         "has_session_cookie": bool(cookie and len(cookie) > 5),
         "session_cookie_masked": f"{cookie[:10]}...{cookie[-6:]}" if (cookie and len(cookie) > 16) else "",
-        "mock_mode_default": mock_mode
+        "mock_mode_default": mock_mode,
+        # O token em si nunca e devolvido: so se existe e uma mascara.
+        "has_github_token": bool(gh_token and len(gh_token) > 5),
+        "github_token_masked": f"{gh_token[:4]}...{gh_token[-4:]}" if (gh_token and len(gh_token) > 10) else "",
+        "muse_sync_enabled": muse_enabled,
     }
 
 @app.post("/api/settings")
@@ -521,6 +633,11 @@ async def update_app_settings(req: SettingsRequest):
         set_setting("instagram_session_cookie", req.instagram_session_cookie.strip())
     if req.mock_mode_default is not None:
         set_setting("mock_mode_default", "true" if req.mock_mode_default else "false")
+    if req.github_token is not None:
+        # Guardado SO no SQLite local (data/*.db esta no .gitignore).
+        set_setting("github_token", req.github_token.strip())
+    if req.muse_sync_enabled is not None:
+        set_setting("muse_sync_enabled", "true" if req.muse_sync_enabled else "false")
 
 _IMAGE_CACHE: Dict[str, Tuple[bytes, str]] = {}
 

@@ -1,5 +1,21 @@
 ﻿// InSnitch Content Script - Smart Multi-Route Cascade Collector
+// Leitura COMPLETA de seguidores usando a sessao ja logada nesta aba:
+// fetch DENTRO da pagina logada, com credentials: 'include' e o
+// csrftoken do cookie. NUNCA navegar direto para o endpoint
+// /api/v1/friendships/... (o Instagram responde "useragent mismatch"
+// nesse caso) e NUNCA pedir senha. So leitura: nao segue, nao deixa
+// de seguir e nao remove ninguem.
 console.log("[InSnitch] Content script ativo na aba do Instagram.");
+
+// Pausa entre paginas (evita bloqueio por taxa) e limite de seguranca.
+const PAGE_DELAY_MS = 800;
+const MAX_PAGES = 100; // 100 paginas x 50 = 5.000 usuarios
+const MAX_USERS = 5000;
+const AUTH_ERROR_MESSAGE =
+  "O Instagram nao autorizou a leitura. Abra o instagram.com logado " +
+  "como a conta certa nesta janela do Chrome, recarregue a pagina (F5) " +
+  "e tente novamente. Se aparecer verificacao em duas etapas ou " +
+  "checkpoint, conclua no Instagram primeiro. Nunca digite sua senha aqui.";
 
 // Helper to get cookie by name in browser context
 function getCookie(name) {
@@ -142,29 +158,47 @@ async function fetchPageWithCascade(userId, type, maxId, headers) {
     });
   });
 
+  let lastStatus = null;
+  let lastError = null;
+
   for (const route of routes) {
     try {
       console.log(`[InSnitch] Testando ${route.name} para ${type}...`);
+      // Sem header 'User-Agent': o navegador gerencia o dele e o fetch
+      // proibe sobrescreve-lo. Os headers do Instagram vao em `headers`.
       const res = await fetch(route.url, {
-        headers: {
-          ...headers,
-          'User-Agent': navigator.userAgent
-        },
+        headers,
         credentials: 'include'
       });
 
       if (!res.ok) {
+        lastStatus = res.status;
         console.warn(`[InSnitch] ${route.name} respondeu com HTTP ${res.status}`);
+        // 401/403/checkpoint: sessao invalida. Nao adianta tentar as
+        // outras rotas com a mesma sessao; avisar o usuario de uma vez.
+        if (res.status === 401 || res.status === 403) {
+          return { success: false, users: [], nextCursor: null, authError: true, status: res.status };
+        }
         continue;
       }
 
       const text = await res.text();
       if (!text.startsWith("{")) {
+        // HTML = pagina de login / checkpoint, nao JSON da API.
+        lastError = "login-page";
         console.warn(`[InSnitch] ${route.name} retornou HTML em vez de JSON.`);
         continue;
       }
 
       const data = JSON.parse(text);
+      // "useragent mismatch" so acontece quando se navega direto para o
+      // endpoint; via fetch na pagina logada nao deve ocorrer. Se ocorrer,
+      // nao tratar como lista vazia: registrar e tentar a proxima rota.
+      if (data && (data.message === "useragent mismatch" || data.status === "fail")) {
+        lastError = "useragent mismatch";
+        console.warn(`[InSnitch] ${route.name} respondeu: useragent mismatch.`);
+        continue;
+      }
       let pageUsers = [];
       let nextCursor = null;
 
@@ -200,7 +234,7 @@ async function fetchPageWithCascade(userId, type, maxId, headers) {
     }
   }
 
-  return { success: false, users: [], nextCursor: null };
+  return { success: false, users: [], nextCursor: null, status: lastStatus, error: lastError };
 }
 
 // Fetch user list (followers or following) with multi-route cascade
@@ -222,19 +256,32 @@ async function fetchUserList(userId, type = "followers", onProgress) {
 
   console.log(`[InSnitch] Iniciando extração em cascata para ${type} (User ID: ${userId}, CSRF: ${csrf ? 'OK' : 'Ausente'})...`);
 
-  // Up to 200 pages (~10,000 users)
-  for (let page = 0; page < 200; page++) {
+  // Ate MAX_PAGES paginas (5.000 usuarios). Para quando next_max_id
+  // vier vazio/repetido ou a pagina nao trouxer usuario novo.
+  for (let page = 0; page < MAX_PAGES; page++) {
     const result = await fetchPageWithCascade(userId, type, maxId, headers);
 
+    if (result.authError) {
+      throw new Error(AUTH_ERROR_MESSAGE);
+    }
     if (!result.success || result.users.length === 0) {
+      // Se a primeira pagina ja falhar com login/checkpoint, avisar em
+      // vez de devolver uma lista vazia silenciosa.
+      if (users.length === 0 && (result.error === "login-page" || result.status === 401 || result.status === 403)) {
+        throw new Error(AUTH_ERROR_MESSAGE);
+      }
       console.log(`[InSnitch] Fim da paginação de ${type}. Total consolidado: ${users.length}`);
       break;
     }
 
+    let newOnPage = 0;
     for (const u of result.users) {
+      // Dedup SOMENTE por username exato. `dixx.docaju` e `dixx_docaju`
+      // sao DUAS contas diferentes — nunca deduplicar por nome parecido.
       const clean = (u.username || "").toLowerCase().trim();
       if (!clean || seen.has(clean)) continue;
       seen.add(clean);
+      newOnPage++;
 
       users.push({
         username: u.username,
@@ -248,14 +295,23 @@ async function fetchUserList(userId, type = "followers", onProgress) {
       onProgress(type, users.length);
     }
 
+    if (newOnPage === 0) {
+      console.log(`[InSnitch] Página sem usuário novo em ${type}; parando.`);
+      break;
+    }
+    if (users.length >= MAX_USERS) {
+      console.log(`[InSnitch] Limite de ${MAX_USERS} usuários atingido em ${type}.`);
+      break;
+    }
+
     maxId = result.nextCursor;
     if (!maxId || seenCursors.has(maxId)) {
       break;
     }
     seenCursors.add(maxId);
 
-    // Small delay between pages
-    await new Promise(r => setTimeout(r, 350));
+    // Pausa entre páginas para não disparar bloqueio por taxa.
+    await new Promise(r => setTimeout(r, PAGE_DELAY_MS));
   }
 
   return users;
