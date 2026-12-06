@@ -6,8 +6,78 @@ let currentTabId = null;
 document.addEventListener("DOMContentLoaded", async () => {
   await checkBackendStatus();
   await detectActiveTabProfile();
+  await loadMuseSettings();
   setupEventListeners();
 });
+
+// Sincronizar com a Muse: opt-in, token so em chrome.storage.local.
+// O sync usa a lista de seguidores JA coletada nesta sincronizacao e
+// envia para data/muse_snapshot.json no GitHub. Nunca envia lista vazia:
+// no modo "Quem Segue" nao ha seguidores, entao o sync e pulado para
+// nao apagar o snapshot anterior (e nao gerar falsos unfollows).
+async function loadMuseSettings() {
+  try {
+    const settings = await getMuseSettings();
+    document.getElementById("muse-enabled").checked = !!settings.enabled;
+    document.getElementById("muse-token").value = settings.githubToken || "";
+  } catch (e) {
+    // storage indisponivel: sync fica desativado.
+  }
+}
+
+async function saveMuseSettingsFromForm() {
+  try {
+    await saveMuseSettings({
+      enabled: document.getElementById("muse-enabled").checked,
+      githubToken: document.getElementById("muse-token").value.trim(),
+      repo: MUSE_GITHUB_REPO,
+    });
+  } catch (e) {
+    // Ignorar: o sync so nao sera ativado.
+  }
+}
+
+async function syncWithMuse(extractedData, targetMode) {
+  const statusEl = document.getElementById("muse-status");
+  const setStatus = (text) => { if (statusEl) statusEl.innerText = text; };
+  let settings;
+  try {
+    settings = await getMuseSettings();
+  } catch (e) {
+    return;
+  }
+  if (!settings.enabled) {
+    setStatus("Sync com a Muse desativado. Ative a caixa acima para receber unfollows no chat.");
+    return;
+  }
+  if (targetMode === "following") {
+    setStatus("Sync com a Muse pulado: o modo 'Quem Segue' nao traz seguidores. Use Completo ou Seguidores.");
+    return;
+  }
+  const followers = extractedData?.followers || [];
+  const expected = extractedData?.followers_count || 0;
+  if (followers.length === 0) {
+    setStatus("Sync com a Muse pulado: nenhuma lista de seguidores para enviar (lista vazia nao sobrescreve o snapshot anterior).");
+    return;
+  }
+  if (expected > 10 && followers.length === 0) {
+    setStatus("Sync com a Muse pulado: lista de seguidores veio vazia.");
+    return;
+  }
+  setStatus("Enviando snapshot para a Muse (GitHub)...");
+  try {
+    const snapshot = buildMuseSnapshot(
+      extractedData.profile?.username || currentDetectedUsername,
+      followers,
+      expected || followers.length
+    );
+    const result = await pushMuseSnapshotToGitHub(snapshot, settings.githubToken, settings.repo);
+    setStatus(`Muse sincronizada: ${snapshot.count} seguidores enviados. A Muse avisa no chat quem sumir.`);
+    console.log("[InSnitch] Muse sync OK:", result.url);
+  } catch (err) {
+    setStatus(`Muse: falha no envio — ${err.message}`);
+  }
+}
 
 // 1. Check if local FastAPI backend is running
 async function checkBackendStatus() {
@@ -103,6 +173,9 @@ function setupEventListeners() {
     });
   });
 
+  document.getElementById("muse-enabled").addEventListener("change", saveMuseSettingsFromForm);
+  document.getElementById("muse-token").addEventListener("change", saveMuseSettingsFromForm);
+
   btnSync.addEventListener("click", async () => {
     if (!currentDetectedUsername || !currentTabId) return;
 
@@ -181,7 +254,17 @@ function setupEventListeners() {
             document.getElementById("res-following").innerText = `+${counts.new_following_count || 0}`;
             document.getElementById("res-not-following").innerText = (counts.not_following_back_count || 0).toLocaleString();
 
+            // Sync com a Muse (opt-in): nao bloqueia o resultado local.
+            // Se o backend estiver offline, o erro acima ja tratou; aqui
+            // so enviamos o snapshot quando a importacao deu certo.
+            await syncWithMuse(response.data, currentTargetMode);
+            btnSync.disabled = false;
+
           } catch (backendErr) {
+            // O dashboard local falhou, mas a lista ja foi coletada: o
+            // sync com a Muse (via GitHub) nao depende do backend, entao
+            // tenta mesmo assim antes de mostrar o erro local.
+            await syncWithMuse(response.data, currentTargetMode);
             progressBox.classList.add("hidden");
             errorBox.classList.remove("hidden");
             errorText.innerText = `Erro no Dashboard: ${backendErr.message}. Verifique se 'python run.py' está rodando.`;
