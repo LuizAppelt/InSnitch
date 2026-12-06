@@ -31,6 +31,9 @@ wheels/
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+# Snapshot local para a Muse (o arquivo do repo, data/muse_snapshot.json,
+# e criado/atualizado via GitHub API, nao por commit local)
+data/muse_snapshot.json
 
 # IDE / Editor
 .idea/

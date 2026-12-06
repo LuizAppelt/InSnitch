@@ -19,3 +19,11 @@ MOCK_MODE_DEFAULT = os.getenv("MOCK_MODE_DEFAULT", "false").lower() in ("true", 
 INSTAGRAM_SESSION_USER = os.getenv("INSTAGRAM_SESSION_USER", "")
 INSTAGRAM_SESSION_COOKIE = os.getenv("INSTAGRAM_SESSION_COOKIE", "")
 
+# Sincronizacao com a Muse (assistente): a Muse le data/muse_snapshot.json
+# no GitHub nas varreduras das 09h e 19h. O token fica SO no .env local
+# (nunca commitado) e so e usado quando MUSE_SYNC_ENABLED=true ou quando
+# o usuario ativa o sync nas Configuracoes do dashboard.
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+GITHUB_REPO = os.getenv("GITHUB_REPO", "LuizAppelt/InSnitch")
+MUSE_SYNC_ENABLED = os.getenv("MUSE_SYNC_ENABLED", "false").lower() in ("true", "1", "yes")
+

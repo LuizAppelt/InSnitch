@@ -60,3 +60,77 @@ Criamos uma extensão oficial para o seu navegador que aproveita a sua sessão d
 No painel, clique no menu **Configurações** (engrenagem no canto inferior esquerdo) para:
 * Adicionar sua **Google Gemini API Key** (para gerar análises automáticas personalizadas).
 * Inserir seu cookie `sessionid` do Instagram se desejar alternar para o **Modo Real**.
+* Ativar **Sincronizar com a Muse** e informar um GitHub token (veja abaixo).
+
+---
+
+## 🤖 Sincronizar com a Muse (notificações de unfollow no chat)
+
+A Muse é a assistente que avisa no chat quando alguém deixa de seguir
+ou bloqueia. Ela roda na nuvem: não alcança o `localhost:8000` e não tem
+webhook público. A ponte é este repositório: a extensão (ou o backend)
+envia o snapshot completo de seguidores para
+`data/muse_snapshot.json` via GitHub Contents API, e a Muse lê esse
+arquivo nas varreduras das **09h e 19h**, compara com o anterior e avisa
+quem sumiu, com nome, @ e link do perfil.
+
+### Como ativar
+
+1. Crie um **fine-grained Personal Access Token** em
+   https://github.com/settings/tokens?type=beta com acesso **somente**
+   ao repositório `LuizAppelt/InSnitch` e permissão
+   **Contents: Read and write**. Guarde-o só localmente.
+2. **Na extensão** (recomendado): abra o perfil no Instagram, clique no
+   ícone do InSnitch, marque **Sincronizar com a Muse** e cole o token.
+   O token fica só em `chrome.storage.local` — nunca é enviado ao
+   dashboard nem commitado. Depois sincronize em modo **Completo** ou
+   **Seguidores** (o modo "Quem Segue" não traz seguidores e o sync é
+   pulado de propósito, para não apagar o snapshot anterior).
+3. **Ou no backend**: copie `.env.example` para `.env`, preencha
+   `GITHUB_TOKEN=...` e `MUSE_SYNC_ENABLED=true`, ou informe o token nas
+   Configurações do dashboard. Depois:
+   ```bash
+   curl -X POST http://127.0.0.1:8000/api/muse-sync \
+     -H "Content-Type: application/json" \
+     -d '{"username": "luiz.appelt"}'
+   ```
+   Para só conferir o JSON (sem enviar ao GitHub):
+   `GET /api/profiles/luiz.appelt/muse-snapshot`.
+
+### Formato do snapshot
+
+```json
+{
+  "checked_at": "2026-12-06T12:00:00-03:00",
+  "account": "luiz.appelt",
+  "source": "insnitch-extension",
+  "count": 673,
+  "profile_follower_count": 672,
+  "followers": [
+    {"username": "ana", "full_name": "Ana", "profile_url": "https://www.instagram.com/ana/"}
+  ]
+}
+```
+
+### Por que a lista completa importa
+
+A API que a Muse usava antes devolvia só **605** seguidores de
+@luiz.appelt, enquanto o perfil mostra **672** e a lista na web traz
+**673** — 68 seguidores só aparecem na web. A extensão lê a lista
+completa com a sessão logada no Chrome (fetch dentro da página, com
+`credentials: include` e o `csrftoken`), por isso o snapshot dela cobre
+os 68 que a API não vê. Dedup é só por username exato: `dixx.docaju` e
+`dixx_docaju` são duas contas diferentes e as duas entram na lista.
+
+### Limitações honestas
+
+* O endpoint `/api/v1/friendships/<id>/followers/` é interno e não
+  documentado: a Meta pode mudar o formato, os hashes GraphQL ou passar
+  a exigir verificação. Se a leitura voltar vazia, recarregue o
+  Instagram logado e tente de novo; não tente burlar checkpoint.
+* Navegar direto para o endpoint devolve `{"message":"useragent mismatch"}`.
+  A extensão nunca faz isso: ela usa fetch dentro da página logada.
+* Uma lista vazia nunca sobrescreve o snapshot anterior — nem na
+  extensão, nem no backend — para não gerar falsos unfollows.
+* Nunca commite `.env`, token, cookie `sessionid` ou o banco
+  `data/*.db`. O token da Muse só vive no seu navegador / `.env` local.
