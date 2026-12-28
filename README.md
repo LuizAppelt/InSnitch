@@ -2,6 +2,10 @@
 
 Um aplicativo Web moderno com design idêntico ao **Instagram** para monitorar e analisar o histórico de **seguidores**, **quem deixou de te seguir (unfollows)**, **amigos mútuos**, **verificados VIP** e **fantasmas** de qualquer perfil público do Instagram, com relatórios gerados por Inteligência Artificial (**Google Gemini**).
 
+Plataforma analítica com **API FastAPI** e **diagnósticos automatizados com IA**: snapshots e diffs de seguidores, gráficos de evolução, histórico local em SQLite e extensão Chrome/Edge para sincronização em 1 clique.
+
+**Stack:** Python, FastAPI, Google Gemini SDK, Pydantic, SQLite, Chart.js, extensão Chrome/Edge.
+
 ---
 
 ## ✨ Funcionalidades Principais
